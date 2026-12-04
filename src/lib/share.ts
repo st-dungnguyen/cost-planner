@@ -1,0 +1,165 @@
+/**
+ * Share a plan without any server: the whole plan is packed into short keys,
+ * deflate-compressed and base64url-encoded into the URL hash (#p=…).
+ * The hash never reaches a server, so the data stays between the two devices.
+ */
+import type { Plan } from '../types';
+import { getTemplate } from '../templates';
+import { normalizePlan } from './plan';
+import { uid } from './id';
+
+export const SHARE_PREFIX = '#p=';
+
+/* eslint-disable @typescript-eslint/no-explicit-any */
+type Obj = Record<string, any>;
+
+function clean<T extends Obj>(o: T): T {
+  for (const k of Object.keys(o)) {
+    const v = o[k];
+    if (v === undefined || v === null || v === '' || v === false || (Array.isArray(v) && v.length === 0)) delete o[k];
+  }
+  return o;
+}
+
+export function pack(plan: Plan): Obj {
+  const evIndex = new Map(plan.events.map((e, i) => [e.id, i]));
+  return clean({
+    v: 1,
+    id: plan.id,
+    tp: plan.templateId,
+    n: plan.name,
+    s: plan.subtitle,
+    b: plan.budget || undefined,
+    py: plan.payers.map((p) => [p.id, p.name]),
+    c: plan.categories.map((c) =>
+      clean({
+        n: c.name,
+        i: c.icon,
+        it: c.items.map((i) =>
+          clean({
+            n: i.name,
+            q: i.quantity === 1 ? undefined : i.quantity,
+            u: i.unit,
+            p: i.unitPrice || undefined,
+            d: i.paid || undefined,
+            w: i.payerId,
+            t: i.note,
+            x: i.included ? undefined : 1,
+          }),
+        ),
+      }),
+    ),
+    e: plan.events.map((e) => clean({ n: e.name, i: e.icon, d: e.date, tm: e.time, l: e.location, t: e.note })),
+    pe: plan.primaryEventId ? evIndex.get(plan.primaryEventId) : undefined,
+    a: plan.activities.map((a) =>
+      clean({
+        n: a.title,
+        d: a.dueDate,
+        o: a.offsetDays,
+        e: a.eventId ? evIndex.get(a.eventId) : undefined,
+        c: a.cost || undefined,
+        k: a.done ? 1 : undefined,
+      }),
+    ),
+    in: plan.incomes.map((i) =>
+      clean({ n: i.name, q: i.quantity === 1 ? undefined : i.quantity, u: i.unit, p: i.unitPrice || undefined, t: i.note }),
+    ),
+    ua: plan.updatedAt,
+  });
+}
+
+const list = (v: unknown): any[] => (Array.isArray(v) ? v : []);
+
+export function unpack(o: Obj): Plan | null {
+  if (!o || o.v !== 1) return null;
+  const tpl = getTemplate(String(o.tp));
+  const events = list(o.e).map((e) => ({
+    id: uid(),
+    name: e.n,
+    icon: e.i,
+    date: e.d,
+    time: e.tm,
+    location: e.l,
+    note: e.t,
+    // hints are not shipped in the link; restore them from the template
+    hint: tpl.events.find((t) => t.name === e.n)?.hint,
+  }));
+  return normalizePlan({
+    id: o.id,
+    templateId: o.tp,
+    name: o.n,
+    subtitle: o.s,
+    budget: o.b ?? 0,
+    payers: list(o.py).map(([id, name]) => ({ id, name })),
+    categories: list(o.c).map((c) => ({
+      name: c.n,
+      icon: c.i,
+      items: list(c.it).map((i) => ({
+        name: i.n,
+        quantity: i.q ?? 1,
+        unit: i.u,
+        unitPrice: i.p ?? 0,
+        paid: i.d ?? 0,
+        payerId: i.w,
+        note: i.t,
+        included: !i.x,
+      })),
+    })),
+    events,
+    primaryEventId: typeof o.pe === 'number' ? events[o.pe]?.id : undefined,
+    activities: list(o.a).map((a) => ({
+      title: a.n,
+      dueDate: a.d,
+      offsetDays: a.o,
+      eventId: typeof a.e === 'number' ? events[a.e]?.id : undefined,
+      cost: a.c ?? 0,
+      done: !!a.k,
+    })),
+    incomes: list(o.in).map((i) => ({ name: i.n, quantity: i.q ?? 1, unit: i.u, unitPrice: i.p ?? 0, note: i.t })),
+    updatedAt: o.ua,
+  });
+}
+
+/* ---------- bytes <-> base64url, deflate ---------- */
+
+function toBase64Url(bytes: Uint8Array): string {
+  let bin = '';
+  for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+  return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+
+function fromBase64Url(s: string): Uint8Array {
+  const b64 = s.replace(/-/g, '+').replace(/_/g, '/') + '==='.slice((s.length + 3) % 4);
+  const bin = atob(b64);
+  return Uint8Array.from(bin, (c) => c.charCodeAt(0));
+}
+
+async function transform(bytes: Uint8Array, stream: CompressionStream | DecompressionStream): Promise<Uint8Array> {
+  const out = new Blob([bytes as BlobPart]).stream().pipeThrough(stream);
+  return new Uint8Array(await new Response(out).arrayBuffer());
+}
+
+export async function encodePlan(plan: Plan): Promise<string> {
+  const json = JSON.stringify(pack(plan));
+  const compressed = await transform(new TextEncoder().encode(json), new CompressionStream('deflate-raw'));
+  return toBase64Url(compressed);
+}
+
+export async function decodePlan(code: string): Promise<Plan> {
+  const bytes = await transform(fromBase64Url(code.trim()), new DecompressionStream('deflate-raw'));
+  const plan = unpack(JSON.parse(new TextDecoder().decode(bytes)));
+  if (!plan) throw new Error('Invalid share code');
+  return plan;
+}
+
+export function buildShareUrl(code: string, loc: Pick<Location, 'origin' | 'pathname' | 'search'> = window.location): string {
+  return `${loc.origin}${loc.pathname}${loc.search}${SHARE_PREFIX}${code}`;
+}
+
+export function readShareCode(hash: string = window.location.hash): string | null {
+  return hash.startsWith(SHARE_PREFIX) ? hash.slice(SHARE_PREFIX.length) : null;
+}
+
+export function clearShareHash(): void {
+  history.replaceState(null, '', window.location.pathname + window.location.search);
+}
