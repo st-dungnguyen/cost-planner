@@ -44,13 +44,17 @@ export default function App() {
   const [tab, setTab] = useState<Tab>('budget');
   const [dialog, setDialog] = useState<null | 'new' | 'share'>(null);
   const [incoming, setIncoming] = useState<Plan | null>(null);
-  const [toast, setToast] = useState<string | null>(null);
+  const [toast, setToast] = useState<{ id: number; msg: string; out: boolean } | null>(null);
   const toastTimer = useRef<number>(undefined);
 
   const notify = useCallback((msg: string) => {
-    setToast(msg);
     window.clearTimeout(toastTimer.current);
-    toastTimer.current = window.setTimeout(() => setToast(null), 2600);
+    setToast({ id: Date.now(), msg, out: false });
+    // fade out first, then unmount
+    toastTimer.current = window.setTimeout(() => {
+      setToast((t) => t && { ...t, out: true });
+      toastTimer.current = window.setTimeout(() => setToast(null), 200);
+    }, 2600);
   }, []);
 
   // A shared link (#p=…) opened on this device → offer to save it.
@@ -163,9 +167,11 @@ export default function App() {
               </button>
             ))}
           </nav>
-          {tab === 'budget' && <BudgetView plan={plan} template={template} totals={totals} update={update} />}
-          {tab === 'events' && <EventsView plan={plan} update={update} />}
-          {tab === 'activities' && <ActivitiesView plan={plan} update={update} />}
+          <div className="panel" key={tab} role="tabpanel">
+            {tab === 'budget' && <BudgetView plan={plan} template={template} totals={totals} update={update} />}
+            {tab === 'events' && <EventsView plan={plan} update={update} />}
+            {tab === 'activities' && <ActivitiesView plan={plan} update={update} />}
+          </div>
         </main>
         <aside className="side">
           <SummaryPanel plan={plan} template={template} totals={totals} update={update} />
@@ -189,8 +195,8 @@ export default function App() {
       )}
       {dialog === 'share' && <ShareDialog plan={plan} onClose={() => setDialog(null)} notify={notify} />}
       {toast && (
-        <div className="toast" role="status">
-          {toast}
+        <div key={toast.id} className={`toast${toast.out ? ' out' : ''}`} role="status">
+          {toast.msg}
         </div>
       )}
     </div>

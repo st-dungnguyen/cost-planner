@@ -80,28 +80,18 @@ code {
   border-radius: 10px;
   font-weight: 600;
   white-space: nowrap;
-  transition: background 0.15s, border-color 0.15s, transform 0.05s;
-}
-.btn:hover:not(:disabled) {
-  border-color: color-mix(in srgb, var(--accent) 40%, var(--line));
-}
-.btn:active:not(:disabled) {
-  transform: translateY(1px);
 }
 .btn.primary {
   background: var(--accent);
   border-color: var(--accent);
   color: #fff;
-}
-.btn.primary:hover:not(:disabled) {
-  background: var(--accent-deep);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.18),
+    0 6px 14px -8px color-mix(in srgb, var(--accent-deep) 90%, transparent);
 }
 .btn.ghost {
   background: transparent;
   border-color: transparent;
-}
-.btn.ghost:hover:not(:disabled) {
-  background: rgba(0, 0, 0, 0.05);
 }
 .btn.gold {
   background: var(--gold);
@@ -122,10 +112,6 @@ code {
   color: var(--ink-3);
   display: inline-grid;
   place-items: center;
-}
-.icon-btn:hover {
-  background: #fbe8e6;
-  color: var(--critical);
 }
 
 /* ---------- inputs (inline-edit look) ---------- */
@@ -296,9 +282,6 @@ input[type='checkbox'] {
   border: none;
   background: none;
   border-radius: 8px;
-}
-.menu-pop button:hover {
-  background: #f7f0e6;
 }
 .menu-pop .danger {
   color: var(--critical);
@@ -573,9 +556,6 @@ input[type='checkbox'] {
   font-weight: 600;
   color: var(--ink-2);
 }
-.tab:hover {
-  background: #f7f0e6;
-}
 .tab.on {
   background: var(--accent);
   color: #fff;
@@ -631,7 +611,6 @@ input[type='checkbox'] {
   background: transparent;
   border-radius: 8px;
   color: var(--ink-2);
-  transition: transform 0.15s;
 }
 .cat.is-collapsed .cat-toggle {
   transform: rotate(-90deg);
@@ -830,10 +809,6 @@ input[type='checkbox'] {
 .income-items .add-row {
   margin-left: 12px;
 }
-.add-row:hover {
-  border-color: var(--accent);
-  color: var(--accent);
-}
 .empty {
   padding: 28px;
   text-align: center;
@@ -885,9 +860,6 @@ input[type='checkbox'] {
   border-radius: 8px;
   font-size: 18px;
   color: #d9cfc4;
-}
-.star:hover {
-  background: #fbf3e1;
 }
 .star.on {
   color: var(--gold);
@@ -941,10 +913,6 @@ input[type='checkbox'] {
   background: transparent;
   color: var(--ink-2);
   font-weight: 600;
-}
-.event-add:hover {
-  border-color: var(--accent);
-  color: var(--accent);
 }
 
 /* status chips: color + text label, never color alone */
@@ -1147,7 +1115,9 @@ input[type='checkbox'] {
   height: 100%;
   border-radius: 999px;
   background: var(--gold);
-  transition: width 0.25s;
+  transition:
+    width 0.4s var(--ease-out),
+    background-color 0.2s var(--ease-out);
 }
 .meter span.over {
   background: var(--critical);
@@ -1382,9 +1352,6 @@ input[type='checkbox'] {
   border: 2px solid var(--line);
   background: #fff;
 }
-.tpl:hover {
-  border-color: color-mix(in srgb, var(--tpl) 40%, var(--line));
-}
 .tpl.on {
   border-color: var(--tpl);
   box-shadow: 0 0 0 4px color-mix(in srgb, var(--tpl) 16%, transparent);
@@ -1469,12 +1436,284 @@ input[type='checkbox'] {
   color: #fff;
   font-size: 14px;
   box-shadow: 0 10px 30px -10px rgba(0, 0, 0, 0.4);
-  animation: rise 0.2s ease-out;
+  animation: rise 0.34s var(--ease-spring);
+}
+.toast.out {
+  animation: toast-out 0.18s var(--ease-out) forwards;
 }
 @keyframes rise {
   from {
     transform: translate(-50%, 8px);
     opacity: 0;
+  }
+}
+
+/* ---------- motion & press feedback ----------
+   One place for how controls move: colours ease, presses squash quickly and
+   spring back on release, overlays fade/scale in and out. */
+:root {
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+button,
+summary,
+input[type='checkbox'] {
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
+}
+.btn,
+.icon-btn,
+.tab,
+.seg button,
+.star,
+.mini-btn,
+.add-row,
+.event-add,
+.tpl,
+.menu-pop button,
+.cat-toggle,
+input[type='checkbox'] {
+  transition:
+    background-color 0.18s var(--ease-out),
+    border-color 0.18s var(--ease-out),
+    color 0.18s var(--ease-out),
+    box-shadow 0.18s var(--ease-out),
+    opacity 0.18s var(--ease-out),
+    transform 0.34s var(--ease-spring);
+}
+.btn,
+.tab,
+.seg button,
+.add-row,
+.event-add,
+.tpl,
+.menu-pop button {
+  -webkit-user-select: none;
+  user-select: none;
+}
+:is(button, summary):focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.tab.on {
+  box-shadow: 0 6px 14px -8px var(--accent);
+}
+
+/* hover only where a real pointer exists, so taps on phones don't leave it stuck */
+@media (hover: hover) {
+  .btn:hover:not(:disabled) {
+    border-color: color-mix(in srgb, var(--accent) 40%, var(--line));
+  }
+  .btn.primary:hover:not(:disabled) {
+    background: var(--accent-deep);
+    border-color: var(--accent-deep);
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 0.18),
+      0 10px 20px -10px color-mix(in srgb, var(--accent-deep) 95%, transparent);
+  }
+  .btn.ghost:hover:not(:disabled) {
+    background: rgba(0, 0, 0, 0.05);
+    border-color: transparent;
+  }
+  .icon-btn:hover {
+    background: #fbe8e6;
+    color: var(--critical);
+  }
+  .menu-pop button:hover,
+  .tab:hover:not(.on) {
+    background: #f7f0e6;
+  }
+  .seg button:hover:not(.on) {
+    color: var(--ink);
+  }
+  .cat-toggle:hover {
+    background: rgba(0, 0, 0, 0.05);
+  }
+  .add-row:hover,
+  .event-add:hover {
+    border-color: var(--accent);
+    color: var(--accent);
+    background: color-mix(in srgb, var(--accent) 4%, transparent);
+  }
+  .star:hover {
+    background: #fbf3e1;
+  }
+  .star:hover:not(.on) {
+    color: color-mix(in srgb, var(--gold) 55%, #d9cfc4);
+  }
+  .mini-btn:hover {
+    border-color: var(--good-ink);
+    color: var(--good-ink);
+  }
+  .tpl:hover:not(.on) {
+    border-color: color-mix(in srgb, var(--tpl) 40%, var(--line));
+    transform: translateY(-2px);
+    box-shadow: 0 12px 22px -16px rgba(60, 20, 10, 0.4);
+  }
+}
+
+/* press: squash fast, spring back on release */
+.btn:active:not(:disabled),
+.tab:active,
+.seg button:active,
+.add-row:active,
+.menu-pop button:active {
+  transform: scale(0.96);
+  transition-duration: 0.08s;
+}
+.event-add:active,
+.tpl:active {
+  transform: scale(0.98);
+  transition-duration: 0.08s;
+}
+.icon-btn:active,
+.star:active,
+.mini-btn:active,
+input[type='checkbox']:active {
+  transform: scale(0.82);
+  transition-duration: 0.08s;
+}
+/* pressed colours double as the touch-screen feedback */
+.btn.primary:active:not(:disabled) {
+  background: var(--accent-deep);
+  border-color: var(--accent-deep);
+  box-shadow: inset 0 2px 4px rgba(0, 0, 0, 0.18);
+}
+.btn:not(.primary):not(.gold):active:not(:disabled) {
+  background: #f3eadf;
+}
+.icon-btn:active {
+  background: #fbe8e6;
+  color: var(--critical);
+}
+.tab:active:not(.on),
+.menu-pop button:active,
+.cat-toggle:active {
+  background: #f3eadf;
+}
+.star:active {
+  background: #fbf3e1;
+}
+.add-row:active,
+.event-add:active {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+.star.on {
+  animation: pop 0.42s var(--ease-out);
+}
+
+/* state changes inside rows */
+.item {
+  transition:
+    background-color 0.18s var(--ease-out),
+    opacity 0.22s var(--ease-out);
+}
+.act-title {
+  transition: color 0.22s var(--ease-out);
+}
+.bar span {
+  transition:
+    width 0.4s var(--ease-out),
+    background-color 0.18s var(--ease-out);
+}
+.stack span {
+  transition:
+    opacity 0.15s var(--ease-out),
+    flex-grow 0.4s var(--ease-out);
+}
+.hero-title,
+.hero-sub {
+  transition: border-color 0.2s var(--ease-out);
+}
+
+/* things appearing */
+.panel {
+  animation: fade-up 0.26s var(--ease-out);
+}
+.items {
+  animation: reveal 0.26s var(--ease-out);
+}
+.import-banner {
+  animation: fade-up 0.3s var(--ease-out);
+}
+.menu[open] .menu-pop {
+  transform-origin: top right;
+  animation: pop-in 0.18s var(--ease-out);
+}
+.modal[open] {
+  animation: modal-in 0.3s var(--ease-spring);
+}
+.modal[open]::backdrop {
+  animation: fade-in 0.2s var(--ease-out);
+}
+.modal.closing {
+  animation: modal-out 0.16s var(--ease-out) forwards;
+}
+.modal.closing::backdrop {
+  animation: fade-out 0.16s var(--ease-out) forwards;
+}
+
+@keyframes fade-up {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+@keyframes reveal {
+  from {
+    opacity: 0;
+    transform: translateY(-6px);
+  }
+}
+@keyframes pop-in {
+  from {
+    opacity: 0;
+    transform: translateY(-4px) scale(0.96);
+  }
+}
+@keyframes modal-in {
+  from {
+    opacity: 0;
+    transform: translateY(16px) scale(0.97);
+  }
+}
+@keyframes modal-out {
+  to {
+    opacity: 0;
+    transform: translateY(8px) scale(0.98);
+  }
+}
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes fade-out {
+  to {
+    opacity: 0;
+  }
+}
+@keyframes toast-out {
+  to {
+    opacity: 0;
+    transform: translate(-50%, 8px);
+  }
+}
+@keyframes pop {
+  40% {
+    transform: scale(1.3);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after,
+  ::backdrop {
+    animation-duration: 1ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 1ms !important;
   }
 }
 

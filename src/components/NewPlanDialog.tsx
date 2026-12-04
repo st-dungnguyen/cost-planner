@@ -50,7 +50,7 @@ export function NewPlanDialog({ onClose, onCreate }: Props) {
           <input value={name} placeholder={chosen.defaultName} onChange={(e) => setName(e.target.value)} />
         </label>
         <div className="modal-actions">
-          <button type="button" className="btn ghost" onClick={onClose}>
+          <button type="button" className="btn ghost" data-close>
             Hủy
           </button>
           <button className="btn primary">Tạo kế hoạch</button>
