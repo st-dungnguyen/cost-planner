@@ -160,8 +160,9 @@ export async function decodePlan(code: string): Promise<Plan> {
   return plan;
 }
 
-export function buildShareUrl(code: string, loc: Pick<Location, 'origin' | 'pathname' | 'search'> = window.location): string {
-  return `${loc.origin}${loc.pathname}${loc.search}${SHARE_PREFIX}${code}`;
+/** Origin + path only: a query string (fbclid, Zalo tracking, an old ?p= code) would only lengthen the link. */
+export function buildShareUrl(code: string, loc: Pick<Location, 'origin' | 'pathname'> = window.location): string {
+  return `${loc.origin}${loc.pathname}${SHARE_PREFIX}${code}`;
 }
 
 /** The code lives in the hash (never sent to a server); `?p=` is accepted as a fallback. */

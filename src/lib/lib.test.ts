@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { formatShort, formatVND, parseMoney } from './money';
 import { canChiYear, solarToLunar } from './lunar';
 import { activityDue, computeTotals, createPlanFromTemplate } from './plan';
-import { decodePlan, encodePlan, pack, readShareCode, toBase64Url } from './share';
+import { buildShareUrl, decodePlan, encodePlan, pack, readShareCode, toBase64Url } from './share';
 import { deflateSync, strToU8 } from 'fflate';
 import { weddingTemplate } from '../templates/wedding';
 import { daysFromToday, formatDateVi } from './dates';
@@ -161,5 +161,14 @@ describe('share url', () => {
     expect(readShareCode('#p=2.abc', '')).toBe('2.abc');
     expect(readShareCode('', '?p=2.abc&x=1')).toBe('2.abc');
     expect(readShareCode('', '')).toBeNull();
+  });
+
+  it('builds the link from origin + path only, dropping any query string', () => {
+    const loc = { origin: 'https://x.github.io', pathname: '/cost-planner/' };
+    expect(buildShareUrl('2.abc', loc)).toBe('https://x.github.io/cost-planner/#p=2.abc');
+    // tracking params (fbclid, Zalo…) and an old ?p= code must not ride along
+    expect(buildShareUrl('2.abc', { ...loc, search: '?fbclid=XYZ&p=2.old' } as typeof loc)).toBe(
+      'https://x.github.io/cost-planner/#p=2.abc',
+    );
   });
 });
