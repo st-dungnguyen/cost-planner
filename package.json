@@ -11,12 +11,20 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "qrcode": "^1.5.4",
+    "@mantine/colors-generator": "^9.9.0",
+    "@mantine/core": "^9.9.0",
+    "@mantine/dates": "^9.9.0",
+    "@mantine/hooks": "^9.9.0",
+    "@mantine/modals": "^9.9.0",
+    "@mantine/notifications": "^9.9.0",
+    "@tabler/icons-react": "^3.55.0",
+    "chroma-js": "^3.3.0",
+    "dayjs": "^1.11.23",
+    "fflate": "^0.8.3",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"
   },
   "devDependencies": {
-    "@types/qrcode": "^1.5.6",
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.3.1",

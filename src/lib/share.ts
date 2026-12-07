@@ -1,12 +1,14 @@
 /**
  * Share a plan without any server: the whole plan is packed into short keys,
- * deflate-compressed and base64url-encoded into the URL hash (#p=…).
+ * deflate-compressed (with a template dictionary) and base64url-encoded into the URL hash (#p=…).
  * The hash never reaches a server, so the data stays between the two devices.
  */
 import type { Plan } from '../types';
 import { getTemplate } from '../templates';
 import { normalizePlan } from './plan';
 import { uid } from './id';
+import { deflateSync, inflateSync, strFromU8, strToU8 } from 'fflate';
+import { SHARE_DICT_V2 } from './share-dict';
 
 export const SHARE_PREFIX = '#p=';
 
@@ -122,7 +124,7 @@ export function unpack(o: Obj): Plan | null {
 
 /* ---------- bytes <-> base64url, deflate ---------- */
 
-function toBase64Url(bytes: Uint8Array): string {
+export function toBase64Url(bytes: Uint8Array): string {
   let bin = '';
   for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
   return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
@@ -134,20 +136,26 @@ function fromBase64Url(s: string): Uint8Array {
   return Uint8Array.from(bin, (c) => c.charCodeAt(0));
 }
 
-async function transform(bytes: Uint8Array, stream: CompressionStream | DecompressionStream): Promise<Uint8Array> {
-  const out = new Blob([bytes as BlobPart]).stream().pipeThrough(stream);
-  return new Uint8Array(await new Response(out).arrayBuffer());
-}
+/**
+ * Format "2.": raw deflate primed with a frozen dictionary of the built-in templates, so
+ * an untouched plan costs a few dozen bytes and edits cost roughly what changed. Pure JS
+ * (fflate), so it does not depend on CompressionStream support in the receiving browser.
+ * Codes without the "2." prefix are first-version links: raw deflate, no dictionary.
+ */
+const V2 = '2.';
+let dictBytes: Uint8Array | undefined;
+const dictionary = () => (dictBytes ??= strToU8(SHARE_DICT_V2));
 
 export async function encodePlan(plan: Plan): Promise<string> {
-  const json = JSON.stringify(pack(plan));
-  const compressed = await transform(new TextEncoder().encode(json), new CompressionStream('deflate-raw'));
-  return toBase64Url(compressed);
+  const json = strToU8(JSON.stringify(pack(plan)));
+  return V2 + toBase64Url(deflateSync(json, { level: 9, dictionary: dictionary() }));
 }
 
 export async function decodePlan(code: string): Promise<Plan> {
-  const bytes = await transform(fromBase64Url(code.trim()), new DecompressionStream('deflate-raw'));
-  const plan = unpack(JSON.parse(new TextDecoder().decode(bytes)));
+  // chat apps sometimes wrap long links onto several lines
+  const c = code.replace(/\s+/g, '');
+  const bytes = c.startsWith(V2) ? inflateSync(fromBase64Url(c.slice(V2.length)), { dictionary: dictionary() }) : inflateSync(fromBase64Url(c));
+  const plan = unpack(JSON.parse(strFromU8(bytes)));
   if (!plan) throw new Error('Invalid share code');
   return plan;
 }
@@ -156,10 +164,15 @@ export function buildShareUrl(code: string, loc: Pick<Location, 'origin' | 'path
   return `${loc.origin}${loc.pathname}${loc.search}${SHARE_PREFIX}${code}`;
 }
 
-export function readShareCode(hash: string = window.location.hash): string | null {
-  return hash.startsWith(SHARE_PREFIX) ? hash.slice(SHARE_PREFIX.length) : null;
+/** The code lives in the hash (never sent to a server); `?p=` is accepted as a fallback. */
+export function readShareCode(hash: string = window.location.hash, search: string = window.location.search): string | null {
+  if (hash.startsWith(SHARE_PREFIX)) return hash.slice(SHARE_PREFIX.length) || null;
+  return new URLSearchParams(search).get('p') || null;
 }
 
 export function clearShareHash(): void {
-  history.replaceState(null, '', window.location.pathname + window.location.search);
+  const params = new URLSearchParams(window.location.search);
+  params.delete('p');
+  const q = params.toString();
+  history.replaceState(null, '', window.location.pathname + (q ? `?${q}` : ''));
 }

@@ -1,3 +1,7 @@
+import { ActionIcon, Badge, Card, Group, SimpleGrid, Stack, Text, TextInput, Tooltip, UnstyledButton } from '@mantine/core';
+import { DatePickerInput, TimeInput } from '@mantine/dates';
+import { modals } from '@mantine/modals';
+import { IconCalendar, IconClock, IconMapPin, IconPlus, IconStar, IconStarFilled, IconX } from '@tabler/icons-react';
 import type { Plan, PlanEvent } from '../types';
 import type { UpdatePlan } from '../store';
 import { useNow } from '../lib/hooks';
@@ -10,6 +14,9 @@ interface Props {
   update: UpdatePlan;
 }
 
+/** Status is always shown as text; colour only reinforces it. */
+export const STATUS_COLOR = { none: 'gray', past: 'gray', soon: 'yellow', ok: 'brand', overdue: 'red', done: 'green' } as const;
+
 export function EventsView({ plan, update }: Props) {
   const now = useNow(60_000);
   const edit = (id: string) => (fn: (e: PlanEvent) => void) =>
@@ -18,21 +25,26 @@ export function EventsView({ plan, update }: Props) {
       if (ev) fn(ev);
     });
 
-  const remove = (ev: PlanEvent) => {
-    if (!confirm(`Xóa sự kiện “${ev.name}”?`)) return;
-    update((d) => {
-      d.events = d.events.filter((x) => x.id !== ev.id);
-      d.activities.forEach((a) => a.eventId === ev.id && (a.eventId = undefined));
-      if (d.primaryEventId === ev.id) d.primaryEventId = d.events[0]?.id;
+  const remove = (ev: PlanEvent) =>
+    modals.openConfirmModal({
+      title: 'Xóa sự kiện?',
+      children: <Text size="sm">Xóa “{ev.name}”. Các hoạt động gắn với sự kiện này sẽ được giữ lại.</Text>,
+      labels: { confirm: 'Xóa sự kiện', cancel: 'Hủy' },
+      confirmProps: { color: 'red' },
+      onConfirm: () =>
+        update((d) => {
+          d.events = d.events.filter((x) => x.id !== ev.id);
+          d.activities.forEach((a) => a.eventId === ev.id && (a.eventId = undefined));
+          if (d.primaryEventId === ev.id) d.primaryEventId = d.events[0]?.id;
+        }),
     });
-  };
 
   return (
-    <div className="events">
-      <p className="muted small toolbar">
-        Nhập ngày cho từng lễ để xem đếm ngược và ngày âm lịch. Bấm ★ để chọn sự kiện đếm ngược ở đầu trang.
-      </p>
-      <div className="events-grid">
+    <Stack gap="md">
+      <Text size="sm" c="dimmed">
+        Nhập ngày cho từng lễ để xem đếm ngược và ngày âm lịch. Bấm ☆ để chọn sự kiện đếm ngược ở đầu trang.
+      </Text>
+      <SimpleGrid cols={{ base: 1, sm: 2 }} spacing="md">
         {plan.events.map((ev) => (
           <EventCard
             key={ev.id}
@@ -44,8 +56,8 @@ export function EventsView({ plan, update }: Props) {
             onRemove={() => remove(ev)}
           />
         ))}
-        <button
-          className="event-add"
+        <UnstyledButton
+          className="add-card"
           onClick={() =>
             update((d) => {
               const id = uid();
@@ -54,10 +66,15 @@ export function EventsView({ plan, update }: Props) {
             })
           }
         >
-          ＋ Thêm sự kiện
-        </button>
-      </div>
-    </div>
+          <Group gap={6} justify="center">
+            <IconPlus size={18} />
+            <Text fw={600} inherit>
+              Thêm sự kiện
+            </Text>
+          </Group>
+        </UnstyledButton>
+      </SimpleGrid>
+    </Stack>
   );
 }
 
@@ -76,67 +93,86 @@ function EventCard({ ev, now, isPrimary, edit, onPrimary, onRemove }: CardProps)
   const status = days == null ? 'none' : days < 0 ? 'past' : days <= 7 ? 'soon' : 'ok';
 
   return (
-    <article className={`card event is-${status}${isPrimary ? ' is-primary' : ''}`}>
-      <header className="event-head">
-        <input
-          className="event-icon"
+    <Card padding="md" className={isPrimary ? 'event-primary' : undefined} style={status === 'past' ? { opacity: 0.75 } : undefined}>
+      <Group wrap="nowrap" gap={4}>
+        <TextInput
+          variant="unstyled"
+          w={40}
           value={ev.icon}
           onChange={(e) => edit((x) => void (x.icon = e.target.value))}
           aria-label="Biểu tượng"
+          classNames={{ input: 'inline-edit emoji-input' }}
         />
-        <input
-          className="event-name"
+        <TextInput
+          variant="unstyled"
+          style={{ flex: 1, minWidth: 0 }}
           value={ev.name}
           onChange={(e) => edit((x) => void (x.name = e.target.value))}
           aria-label="Tên sự kiện"
+          classNames={{ input: 'inline-edit cat-name' }}
         />
-        <button
-          className={`star${isPrimary ? ' on' : ''}`}
-          onClick={onPrimary}
-          aria-pressed={isPrimary}
-          title={isPrimary ? 'Đang đếm ngược ở đầu trang' : 'Đặt làm sự kiện chính (đếm ngược ở đầu trang)'}
-        >
-          ★
-        </button>
-        <button className="icon-btn" onClick={onRemove} aria-label={`Xóa ${ev.name}`} title="Xóa sự kiện">
-          ✕
-        </button>
-      </header>
-      {ev.hint && <p className="event-hint">{ev.hint}</p>}
+        <Tooltip label={isPrimary ? 'Đang đếm ngược ở đầu trang' : 'Đặt làm sự kiện chính (đếm ngược ở đầu trang)'}>
+          <ActionIcon variant="subtle" color="gold" onClick={onPrimary} aria-pressed={isPrimary} aria-label="Sự kiện chính">
+            {isPrimary ? <IconStarFilled size={18} /> : <IconStar size={18} />}
+          </ActionIcon>
+        </Tooltip>
+        <Tooltip label="Xóa sự kiện">
+          <ActionIcon variant="subtle" color="gray" onClick={onRemove} aria-label={`Xóa ${ev.name}`}>
+            <IconX size={16} />
+          </ActionIcon>
+        </Tooltip>
+      </Group>
+      {ev.hint && (
+        <Text size="xs" c="dimmed" mt={2} mb={6} pl={6}>
+          {ev.hint}
+        </Text>
+      )}
 
-      <div className="event-fields">
-        <label>
-          Ngày
-          <input type="date" value={ev.date ?? ''} onChange={(e) => edit((x) => void (x.date = e.target.value || undefined))} />
-        </label>
-        <label>
-          Giờ
-          <input type="time" value={ev.time ?? ''} onChange={(e) => edit((x) => void (x.time = e.target.value || undefined))} />
-        </label>
-        <label className="wide">
-          Địa điểm
-          <input
-            value={ev.location ?? ''}
-            placeholder="Nhà hàng, tư gia…"
-            onChange={(e) => edit((x) => void (x.location = e.target.value))}
-          />
-        </label>
-        <label className="wide">
-          Ghi chú
-          <input value={ev.note ?? ''} placeholder="…" onChange={(e) => edit((x) => void (x.note = e.target.value))} />
-        </label>
-      </div>
+      <SimpleGrid cols={2} spacing="xs" mt={4}>
+        <DatePickerInput
+          label="Ngày"
+          placeholder="Chọn ngày"
+          valueFormat="DD/MM/YYYY"
+          clearable
+          leftSection={<IconCalendar size={16} />}
+          value={ev.date ?? null}
+          onChange={(v) => edit((x) => void (x.date = v || undefined))}
+        />
+        <TimeInput
+          label="Giờ"
+          leftSection={<IconClock size={16} />}
+          value={ev.time ?? ''}
+          onChange={(e) => edit((x) => void (x.time = e.target.value || undefined))}
+        />
+      </SimpleGrid>
+      <TextInput
+        mt="xs"
+        label="Địa điểm"
+        placeholder="Nhà hàng, tư gia…"
+        leftSection={<IconMapPin size={16} />}
+        value={ev.location ?? ''}
+        onChange={(e) => edit((x) => void (x.location = e.target.value))}
+      />
+      <TextInput
+        mt="xs"
+        label="Ghi chú"
+        placeholder="…"
+        value={ev.note ?? ''}
+        onChange={(e) => edit((x) => void (x.note = e.target.value))}
+      />
 
-      <footer className="event-foot">
-        <span className={`chip ${status}`}>{days == null ? 'Chưa chọn ngày' : relativeLabel(days)}</span>
+      <Group gap="xs" mt="sm" wrap="wrap">
+        <Badge variant="light" color={STATUS_COLOR[status]}>
+          {days == null ? 'Chưa chọn ngày' : relativeLabel(days)}
+        </Badge>
         {ev.date && (
-          <span className="event-date">
+          <Text size="xs" c="dimmed">
             {formatDateVi(ev.date)}
             {ev.time ? ` · ${ev.time}` : ''}
-          </span>
+            {lunar && ` · Âm lịch ${lunar}`}
+          </Text>
         )}
-        {lunar && <span className="event-lunar">Âm lịch {lunar}</span>}
-      </footer>
-    </article>
+      </Group>
+    </Card>
   );
 }

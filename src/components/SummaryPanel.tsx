@@ -1,8 +1,9 @@
-import { useState } from 'react';
+import { Box, Card, ColorSwatch, Divider, Group, Paper, Progress, SimpleGrid, Stack, Text, Title, Tooltip } from '@mantine/core';
+import { IconAlertTriangle, IconCircleCheck } from '@tabler/icons-react';
 import type { Plan, PlannerTemplate } from '../types';
 import type { UpdatePlan } from '../store';
 import type { Totals } from '../lib/plan';
-import { NumberField } from './NumberField';
+import { MoneyInput } from './MoneyInput';
 import { formatNumber, formatShort, formatVND } from '../lib/money';
 
 interface Props {
@@ -15,7 +16,6 @@ interface Props {
 const pct = (a: number, b: number) => (b > 0 ? Math.round((a / b) * 100) : 0);
 
 export function SummaryPanel({ plan, template, totals, update }: Props) {
-  const [hover, setHover] = useState<string | null>(null);
   const estimated = totals.estimated;
   const budget = plan.budget;
   const over = budget > 0 && estimated > budget;
@@ -28,135 +28,154 @@ export function SummaryPanel({ plan, template, totals, update }: Props) {
 
   const payers = totals.byPayer.filter((p) => p.total > 0);
   const payerSum = payers.reduce((s, p) => s + p.total, 0);
-  const hovered = payers.find((p) => (p.id ?? '__none') === hover);
 
   return (
-    <div className="summary card">
-      <h2 className="sum-title">Tổng chi cần chuẩn bị</h2>
-      <div className="sum-hero">
-        {formatNumber(estimated)}
-        <span> ₫</span>
-      </div>
-      <p className="muted small">
+    <Card padding="lg">
+      <Text size="xs" fw={700} tt="uppercase" c="dimmed" style={{ letterSpacing: '0.06em' }}>
+        Tổng chi cần chuẩn bị
+      </Text>
+      <Title order={2} fz={{ base: 28, sm: 32 }} mt={4} style={{ fontVariantNumeric: 'tabular-nums', letterSpacing: '-0.02em' }}>
+        {formatNumber(estimated)}{' '}
+        <Text span inherit c="dimmed" fz="0.6em">
+          ₫
+        </Text>
+      </Title>
+      <Text size="sm" c="dimmed">
         ≈ {formatShort(estimated, true)} · {totals.includedCount} khoản chi
-      </p>
+      </Text>
 
-      <div className="sum-budget">
-        <span className="sum-label">Ngân sách dự kiến</span>
-        <NumberField
+      <Paper withBorder p="sm" mt="md">
+        <MoneyInput
+          label="Ngân sách dự kiến"
           value={budget}
           onChange={(v) => update((d) => void (d.budget = v))}
-          ariaLabel="Ngân sách dự kiến"
           placeholder="Nhập ngân sách"
-          suffix
-          className="sum-budget-input"
+          currency
+          size="md"
+          inputStyle={{ fontWeight: 700 }}
         />
         {budget > 0 && (
           <>
-            <div className="meter big" aria-hidden="true">
-              <span className={over ? 'over' : ''} style={{ width: `${Math.min(estimated / budget, 1) * 100}%` }} />
-            </div>
-            <p className={`status ${over ? 'critical' : 'good'}`}>
-              {over
-                ? `⚠ Vượt ngân sách ${formatShort(estimated - budget, true)}`
-                : `✓ Còn dư ${formatShort(budget - estimated, true)} · dùng ${pct(estimated, budget)}% ngân sách`}
-            </p>
+            <Progress
+              mt="sm"
+              size="md"
+              radius="xl"
+              color={over ? 'red' : 'gold'}
+              value={Math.min(estimated / budget, 1) * 100}
+              aria-label="Mức dùng ngân sách"
+            />
+            <Group gap={6} mt={8} c={over ? 'red.8' : 'green.8'} wrap="nowrap">
+              {over ? <IconAlertTriangle size={16} /> : <IconCircleCheck size={16} />}
+              <Text size="sm" fw={600} c={over ? 'red.8' : 'green.8'}>
+                {over
+                  ? `Vượt ngân sách ${formatShort(estimated - budget, true)}`
+                  : `Còn dư ${formatShort(budget - estimated, true)} · dùng ${pct(estimated, budget)}% ngân sách`}
+              </Text>
+            </Group>
           </>
         )}
-      </div>
+      </Paper>
 
-      <div className="tiles">
-        <div className="tile">
-          <span>Đã chi / đặt cọc</span>
-          <b>{formatShort(totals.paid, true)}</b>
-          <small>{pct(totals.paid, estimated)}% tổng chi</small>
-        </div>
-        <div className="tile">
-          <span>Còn phải chi</span>
-          <b>{formatShort(totals.remaining, true)}</b>
-          <small>{formatVND(totals.remaining)}</small>
-        </div>
-      </div>
+      <SimpleGrid cols={2} spacing="sm" mt="sm">
+        <Paper withBorder p="sm">
+          <Text size="xs" c="dimmed">
+            Đã chi / đặt cọc
+          </Text>
+          <Text fw={700} size="lg">
+            {formatShort(totals.paid, true)}
+          </Text>
+          <Text size="xs" c="dimmed">
+            {pct(totals.paid, estimated)}% tổng chi
+          </Text>
+        </Paper>
+        <Paper withBorder p="sm">
+          <Text size="xs" c="dimmed">
+            Còn phải chi
+          </Text>
+          <Text fw={700} size="lg">
+            {formatShort(totals.remaining, true)}
+          </Text>
+          <Text size="xs" c="dimmed" style={{ fontVariantNumeric: 'tabular-nums' }}>
+            {formatVND(totals.remaining)}
+          </Text>
+        </Paper>
+      </SimpleGrid>
 
       {plan.payers.length > 0 && payerSum > 0 && (
-        <section className="sum-sec">
-          <h3>Theo {template.labels.payerTitle.toLowerCase()}</h3>
-          <p className="sum-tip small">
-            {hovered ? (
-              <>
-                <b>{hovered.name}</b>: {formatVND(hovered.total)} ({pct(hovered.total, payerSum)}%)
-              </>
-            ) : (
-              <span className="muted">Rê chuột lên thanh để xem chi tiết</span>
-            )}
-          </p>
-          <div className="stack" onMouseLeave={() => setHover(null)} role="img" aria-label="Tỷ lệ chi theo bên">
-            {payers.map((p) => {
-              const key = p.id ?? '__none';
-              return (
-                <span
-                  key={key}
-                  className={hover && hover !== key ? 'dim' : ''}
-                  style={{ flexGrow: p.total, background: p.color }}
-                  onMouseEnter={() => setHover(key)}
-                />
-              );
-            })}
-          </div>
-          <ul className="legend">
-            {payers.map((p) => {
-              const key = p.id ?? '__none';
-              return (
-                <li
-                  key={key}
-                  className={hover === key ? 'hl' : ''}
-                  onMouseEnter={() => setHover(key)}
-                  onMouseLeave={() => setHover(null)}
-                >
-                  <i style={{ background: p.color }} />
-                  <span>{p.name}</span>
-                  <b>{formatShort(p.total)}</b>
-                  <small>{pct(p.total, payerSum)}%</small>
-                </li>
-              );
-            })}
-          </ul>
-        </section>
+        <Box mt="lg">
+          <Text size="sm" fw={700} c="dimmed" mb={8}>
+            Theo {template.labels.payerTitle.toLowerCase()}
+          </Text>
+          <Progress.Root size={14} radius="sm" aria-label="Tỷ lệ chi theo bên" style={{ gap: 2, background: 'transparent' }}>
+            {payers.map((p) => (
+              <Tooltip key={p.id ?? '__none'} label={`${p.name}: ${formatVND(p.total)} (${pct(p.total, payerSum)}%)`} withArrow>
+                <Progress.Section value={(p.total / payerSum) * 100} color={p.color} />
+              </Tooltip>
+            ))}
+          </Progress.Root>
+          <Stack gap={4} mt="sm">
+            {payers.map((p) => (
+              <Group key={p.id ?? '__none'} gap="xs" wrap="nowrap">
+                <ColorSwatch color={p.color} size={10} radius={3} withShadow={false} />
+                <Text size="sm" style={{ flex: 1 }}>
+                  {p.name}
+                </Text>
+                <Text size="sm" fw={600} style={{ fontVariantNumeric: 'tabular-nums' }}>
+                  {formatShort(p.total)}
+                </Text>
+                <Text size="xs" c="dimmed" w={36} ta="right">
+                  {pct(p.total, payerSum)}%
+                </Text>
+              </Group>
+            ))}
+          </Stack>
+        </Box>
       )}
 
       {cats.length > 0 && (
-        <section className="sum-sec">
-          <h3>Theo hạng mục</h3>
-          <ul className="bars">
+        <Box mt="lg">
+          <Text size="sm" fw={700} c="dimmed" mb={8}>
+            Theo hạng mục
+          </Text>
+          <Stack gap={10}>
             {cats.map((c) => (
-              <li key={c.id} title={`${c.name}: ${formatVND(c.total)} (${pct(c.total, estimated)}%)`}>
-                <div className="bar-label">
-                  <span>
-                    {c.icon} {c.name}
-                  </span>
-                  <b>{formatShort(c.total)}</b>
-                </div>
-                <div className="bar">
-                  <span style={{ width: `${(c.total / maxCat) * 100}%` }} />
-                </div>
-              </li>
+              <Tooltip key={c.id} label={`${c.name}: ${formatVND(c.total)} (${pct(c.total, estimated)}%)`} position="top-start" withArrow>
+                <Box>
+                  <Group justify="space-between" gap="xs" wrap="nowrap">
+                    <Text size="sm" truncate>
+                      {c.icon} {c.name}
+                    </Text>
+                    <Text size="sm" fw={600} style={{ whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' }}>
+                      {formatShort(c.total)}
+                    </Text>
+                  </Group>
+                  <Progress value={(c.total / maxCat) * 100} size={6} radius="xl" mt={4} aria-hidden />
+                </Box>
+              </Tooltip>
             ))}
-          </ul>
-        </section>
+          </Stack>
+        </Box>
       )}
 
       {totals.income > 0 && (
-        <section className="sum-sec sum-net">
-          <div className="row">
-            <span>{template.labels.incomeTitle}</span>
-            <b>+ {formatShort(totals.income, true)}</b>
-          </div>
-          <div className="row strong">
-            <span>{totals.net > 0 ? 'Cần tự chuẩn bị (sau khi trừ dự thu)' : 'Dự kiến còn dư'}</span>
-            <b>{formatShort(Math.abs(totals.net), true)}</b>
-          </div>
-        </section>
+        <>
+          <Divider my="md" variant="dashed" />
+          <Group justify="space-between" gap="xs" wrap="nowrap">
+            <Text size="sm">{template.labels.incomeTitle}</Text>
+            <Text size="sm" fw={600} c="green.8" style={{ whiteSpace: 'nowrap' }}>
+              + {formatShort(totals.income, true)}
+            </Text>
+          </Group>
+          <Group justify="space-between" gap="xs" wrap="nowrap" mt={4}>
+            <Text size="sm" fw={700}>
+              {totals.net > 0 ? 'Cần tự chuẩn bị (sau khi trừ dự thu)' : 'Dự kiến còn dư'}
+            </Text>
+            <Text fw={700} style={{ whiteSpace: 'nowrap' }}>
+              {formatShort(Math.abs(totals.net), true)}
+            </Text>
+          </Group>
+        </>
       )}
-    </div>
+    </Card>
   );
 }

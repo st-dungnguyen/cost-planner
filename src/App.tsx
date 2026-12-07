@@ -1,9 +1,17 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
-import type { Plan, Theme } from './types';
+import { useEffect, useMemo, useState } from 'react';
+import { AppShell, Badge, Box, Container, Grid, Group, MantineProvider, Paper, Stack, Tabs, Text, UnstyledButton } from '@mantine/core';
+import { DatesProvider } from '@mantine/dates';
+import { useMediaQuery } from '@mantine/hooks';
+import { ModalsProvider, modals } from '@mantine/modals';
+import { Notifications, notifications } from '@mantine/notifications';
+import { IconCalendarEvent, IconChartPie, IconChecklist, IconWallet } from '@tabler/icons-react';
+import type { Plan, PlannerTemplate } from './types';
 import { usePlannerStore } from './store';
 import { getTemplate } from './templates';
+import { buildTheme } from './theme';
 import { computeTotals, createPlanFromTemplate, normalizePlan } from './lib/plan';
 import { clearShareHash, decodePlan, readShareCode } from './lib/share';
+import { formatShort, formatVND } from './lib/money';
 import { uid } from './lib/id';
 import { TopBar } from './components/TopBar';
 import { Hero } from './components/Hero';
@@ -13,18 +21,26 @@ import { ActivitiesView } from './components/ActivitiesView';
 import { SummaryPanel } from './components/SummaryPanel';
 import { NewPlanDialog } from './components/NewPlanDialog';
 import { ShareDialog } from './components/ShareDialog';
-import { ImportBanner } from './components/ImportBanner';
+import { ImportDialog } from './components/ImportDialog';
 
-type Tab = 'budget' | 'events' | 'activities';
+export default function App() {
+  const store = usePlannerStore();
+  const template = getTemplate(store.plan.templateId);
+  const theme = useMemo(() => buildTheme(template.theme), [template]);
 
-const themeStyle = (t: Theme) =>
-  ({
-    '--accent': t.accent,
-    '--accent-deep': t.accentDeep,
-    '--accent-soft': t.accentSoft,
-    '--gold': t.gold,
-    '--bg': t.bg,
-  }) as CSSProperties;
+  return (
+    <MantineProvider theme={theme} defaultColorScheme="light">
+      <DatesProvider settings={{ locale: 'vi', firstDayOfWeek: 1 }}>
+        <ModalsProvider labels={{ confirm: 'Đồng ý', cancel: 'Hủy' }}>
+          <Notifications position="bottom-center" limit={3} />
+          <Planner store={store} template={template} />
+        </ModalsProvider>
+      </DatesProvider>
+    </MantineProvider>
+  );
+}
+
+type Tab = 'budget' | 'events' | 'activities' | 'summary';
 
 const slugify = (s: string) =>
   s
@@ -35,27 +51,21 @@ const slugify = (s: string) =>
     .replace(/^-|-$/g, '')
     .toLowerCase() || 'ke-hoach';
 
-export default function App() {
-  const store = usePlannerStore();
+const notify = (message: string, color?: string) => notifications.show({ message, color, autoClose: 2600 });
+
+function Planner({ store, template }: { store: ReturnType<typeof usePlannerStore>; template: PlannerTemplate }) {
   const { plan, plans, update } = store;
-  const template = getTemplate(plan.templateId);
   const totals = useMemo(() => computeTotals(plan), [plan]);
+  const wide = useMediaQuery('(min-width: 75em)', true, { getInitialValueInEffect: false });
 
   const [tab, setTab] = useState<Tab>('budget');
   const [dialog, setDialog] = useState<null | 'new' | 'share'>(null);
   const [incoming, setIncoming] = useState<Plan | null>(null);
-  const [toast, setToast] = useState<{ id: number; msg: string; out: boolean } | null>(null);
-  const toastTimer = useRef<number>(undefined);
 
-  const notify = useCallback((msg: string) => {
-    window.clearTimeout(toastTimer.current);
-    setToast({ id: Date.now(), msg, out: false });
-    // fade out first, then unmount
-    toastTimer.current = window.setTimeout(() => {
-      setToast((t) => t && { ...t, out: true });
-      toastTimer.current = window.setTimeout(() => setToast(null), 200);
-    }, 2600);
-  }, []);
+  // On wide screens the summary is a sidebar, not a tab.
+  useEffect(() => {
+    if (wide && tab === 'summary') setTab('budget');
+  }, [wide, tab]);
 
   // A shared link (#p=…) opened on this device → offer to save it.
   useEffect(() => {
@@ -66,13 +76,18 @@ export default function App() {
         .then(setIncoming)
         .catch(() => {
           clearShareHash();
-          notify('Link chia sẻ không hợp lệ hoặc đã bị cắt mất một phần.');
+          notifications.show({
+            color: 'red',
+            title: 'Không mở được link chia sẻ',
+            message: 'Link bị thiếu hoặc hỏng — có thể ứng dụng chat đã cắt bớt. Hãy nhờ người gửi bấm “Sao chép link” lại, hoặc quét mã QR.',
+            autoClose: false,
+          });
         });
     };
     handle();
     window.addEventListener('hashchange', handle);
     return () => window.removeEventListener('hashchange', handle);
-  }, [notify]);
+  }, []);
 
   useEffect(() => {
     document.title = `${plan.name || 'Kế hoạch'} · Sổ Chi Tiêu`;
@@ -83,7 +98,7 @@ export default function App() {
     setIncoming(null);
     clearShareHash();
     setTab('budget');
-    notify(msg);
+    notify(msg, 'green');
   };
 
   const exportJson = () => {
@@ -101,104 +116,165 @@ export default function App() {
       if (!p) throw new Error('invalid');
       setIncoming(p);
     } catch {
-      notify('File không đúng định dạng sao lưu của Sổ Chi Tiêu.');
+      notify('File không đúng định dạng sao lưu của Sổ Chi Tiêu.', 'red');
     }
   };
 
-  const tabs: { id: Tab; label: string; count: string }[] = [
-    { id: 'budget', label: 'Ngân sách', count: `${totals.includedCount}` },
-    { id: 'events', label: 'Sự kiện', count: `${plan.events.length}` },
-    { id: 'activities', label: 'Hoạt động', count: `${plan.activities.filter((a) => a.done).length}/${plan.activities.length}` },
+  const deletePlan = () =>
+    modals.openConfirmModal({
+      title: 'Xóa kế hoạch?',
+      children: <Text size="sm">Xóa “{plan.name}” khỏi máy này. Thao tác này không hoàn tác được — hãy tải file sao lưu trước nếu cần.</Text>,
+      labels: { confirm: 'Xóa kế hoạch', cancel: 'Hủy' },
+      confirmProps: { color: 'red' },
+      onConfirm: () => {
+        store.deletePlan(plan.id);
+        notify('Đã xóa kế hoạch');
+      },
+    });
+
+  const tabs: { id: Tab; label: string; icon: typeof IconWallet; count?: string }[] = [
+    { id: 'budget', label: 'Ngân sách', icon: IconWallet, count: `${totals.includedCount}` },
+    { id: 'events', label: 'Sự kiện', icon: IconCalendarEvent, count: `${plan.events.length}` },
+    { id: 'activities', label: 'Việc cần làm', icon: IconChecklist, count: `${plan.activities.filter((a) => a.done).length}/${plan.activities.length}` },
+    ...(wide ? [] : [{ id: 'summary' as const, label: 'Tổng kết', icon: IconChartPie }]),
   ];
+  const summary = <SummaryPanel plan={plan} template={template} totals={totals} update={update} />;
+  const overBudget = plan.budget > 0 && totals.estimated > plan.budget;
 
   return (
-    <div className="app" style={themeStyle(template.theme)}>
-      <TopBar
-        plans={plans}
-        plan={plan}
-        onSelect={store.selectPlan}
-        onNew={() => setDialog('new')}
-        onShare={() => setDialog('share')}
-        onExport={exportJson}
-        onImportFile={importFile}
-        onDelete={() => {
-          if (confirm(`Xóa kế hoạch “${plan.name}”? Thao tác này không hoàn tác được.`)) {
-            store.deletePlan(plan.id);
-            notify('Đã xóa kế hoạch');
-          }
+    <AppShell header={{ height: 60 }} padding={0}>
+      <AppShell.Header className="topbar">
+        <TopBar
+          plans={plans}
+          plan={plan}
+          onSelect={store.selectPlan}
+          onNew={() => setDialog('new')}
+          onShare={() => setDialog('share')}
+          onExport={exportJson}
+          onImportFile={importFile}
+          onDelete={deletePlan}
+        />
+      </AppShell.Header>
+
+      <AppShell.Main className="main" style={{ '--app-bg': template.theme.bg } as React.CSSProperties}>
+        <Container size="xl" px={{ base: 'sm', sm: 'md' }} py="md">
+          <Hero plan={plan} template={template} update={update} onOpenEvents={() => setTab('events')} />
+
+          <Grid gap="lg" mt="md">
+            <Grid.Col span={{ base: 12, lg: 8 }}>
+              {!wide && tab !== 'summary' && (
+                <UnstyledButton w="100%" mb="sm" onClick={() => setTab('summary')} aria-label="Xem tổng kết">
+                  <Paper withBorder p="sm" shadow="xs">
+                    <Group justify="space-between" wrap="nowrap" gap="xs">
+                      <div>
+                        <Text size="xs" c="dimmed">
+                          Tổng chi cần chuẩn bị
+                        </Text>
+                        <Text fw={700} size="lg" style={{ fontVariantNumeric: 'tabular-nums' }}>
+                          {formatVND(totals.estimated)}
+                        </Text>
+                      </div>
+                      {plan.budget > 0 && (
+                        <Badge variant="light" color={overBudget ? 'red' : 'green'} size="lg" style={{ flex: 'none' }}>
+                          {overBudget
+                            ? `Vượt ${formatShort(totals.estimated - plan.budget)}`
+                            : `Dư ${formatShort(plan.budget - totals.estimated)}`}
+                        </Badge>
+                      )}
+                    </Group>
+                  </Paper>
+                </UnstyledButton>
+              )}
+
+              <Tabs value={tab} onChange={(v) => v && setTab(v as Tab)} variant="pills" radius="md" keepMounted={false}>
+                <Paper withBorder p={4} shadow="xs">
+                  <Tabs.List grow>
+                    {tabs.map((t) => (
+                      <Tabs.Tab key={t.id} value={t.id} px={{ base: 4, sm: 'md' }} py={{ base: 6, sm: 8 }}>
+                        {/* phones: icon over a short label, like a bottom tab bar */}
+                        <Stack gap={2} align="center" hiddenFrom="sm">
+                          <t.icon size={18} />
+                          <Text span fz={11} fw={600} lh={1.2}>
+                            {t.label}
+                          </Text>
+                        </Stack>
+                        <Group gap={6} wrap="nowrap" justify="center" visibleFrom="sm">
+                          <t.icon size={16} />
+                          <Text span size="sm" fw={600}>
+                            {t.label}
+                          </Text>
+                          {t.count && (
+                            <Badge component="span" size="xs" variant="light" color={tab === t.id ? 'white' : 'gray'} tt="none">
+                              {t.count}
+                            </Badge>
+                          )}
+                        </Group>
+                      </Tabs.Tab>
+                    ))}
+                  </Tabs.List>
+                </Paper>
+                <Tabs.Panel value="budget" pt="md">
+                  <BudgetView plan={plan} template={template} totals={totals} update={update} />
+                </Tabs.Panel>
+                <Tabs.Panel value="events" pt="md">
+                  <EventsView plan={plan} update={update} />
+                </Tabs.Panel>
+                <Tabs.Panel value="activities" pt="md">
+                  <ActivitiesView plan={plan} update={update} />
+                </Tabs.Panel>
+                {!wide && (
+                  <Tabs.Panel value="summary" pt="md">
+                    {summary}
+                  </Tabs.Panel>
+                )}
+              </Tabs>
+            </Grid.Col>
+
+            {wide && (
+              <Grid.Col span={4}>
+                <Box pos="sticky" top={76}>
+                  {summary}
+                </Box>
+              </Grid.Col>
+            )}
+          </Grid>
+
+          <Text size="xs" c="dimmed" ta="center" mt="xl" mb="md">
+            Dữ liệu chỉ lưu trên trình duyệt này (localStorage) — không gửi lên máy chủ nào. Dùng “Chia sẻ” để mở trên thiết bị khác.
+          </Text>
+        </Container>
+      </AppShell.Main>
+
+      <NewPlanDialog
+        opened={dialog === 'new'}
+        onClose={() => setDialog(null)}
+        onCreate={(t, name) => {
+          store.addPlan(createPlanFromTemplate(t, name));
+          setDialog(null);
+          setTab('budget');
+          notify(`Đã tạo kế hoạch “${name.trim() || t.defaultName}”`, 'green');
         }}
       />
-
-      {incoming && (
-        <ImportBanner
-          incoming={incoming}
-          exists={plans.some((p) => p.id === incoming.id)}
-          onOverwrite={() => {
-            store.replacePlan(incoming);
-            finishImport('Đã cập nhật kế hoạch từ link');
-          }}
-          onSaveNew={() => {
-            const exists = plans.some((p) => p.id === incoming.id);
-            store.addPlan(exists ? { ...incoming, id: uid(), name: `${incoming.name} (bản sao)` } : incoming, true);
-            finishImport('Đã lưu kế hoạch vào máy này');
-          }}
-          onDismiss={() => {
-            setIncoming(null);
-            clearShareHash();
-          }}
-        />
-      )}
-
-      <Hero plan={plan} template={template} update={update} onOpenEvents={() => setTab('events')} />
-
-      <div className="layout">
-        <main className="main">
-          <nav className="tabs" role="tablist">
-            {tabs.map((t) => (
-              <button
-                key={t.id}
-                role="tab"
-                aria-selected={tab === t.id}
-                className={`tab${tab === t.id ? ' on' : ''}`}
-                onClick={() => setTab(t.id)}
-              >
-                {t.label}
-                <span className="count">{t.count}</span>
-              </button>
-            ))}
-          </nav>
-          <div className="panel" key={tab} role="tabpanel">
-            {tab === 'budget' && <BudgetView plan={plan} template={template} totals={totals} update={update} />}
-            {tab === 'events' && <EventsView plan={plan} update={update} />}
-            {tab === 'activities' && <ActivitiesView plan={plan} update={update} />}
-          </div>
-        </main>
-        <aside className="side">
-          <SummaryPanel plan={plan} template={template} totals={totals} update={update} />
-        </aside>
-      </div>
-
-      <footer className="foot muted small">
-        Dữ liệu chỉ lưu trên trình duyệt này (localStorage) — không gửi lên máy chủ nào. Dùng “Chia sẻ” để mở trên thiết bị khác.
-      </footer>
-
-      {dialog === 'new' && (
-        <NewPlanDialog
-          onClose={() => setDialog(null)}
-          onCreate={(t, name) => {
-            store.addPlan(createPlanFromTemplate(t, name));
-            setDialog(null);
-            setTab('budget');
-            notify(`Đã tạo kế hoạch “${name.trim() || t.defaultName}”`);
-          }}
-        />
-      )}
-      {dialog === 'share' && <ShareDialog plan={plan} onClose={() => setDialog(null)} notify={notify} />}
-      {toast && (
-        <div key={toast.id} className={`toast${toast.out ? ' out' : ''}`} role="status">
-          {toast.msg}
-        </div>
-      )}
-    </div>
+      <ShareDialog opened={dialog === 'share'} plan={plan} onClose={() => setDialog(null)} />
+      <ImportDialog
+        incoming={incoming}
+        exists={!!incoming && plans.some((p) => p.id === incoming.id)}
+        onOverwrite={() => {
+          if (!incoming) return;
+          store.replacePlan(incoming);
+          finishImport('Đã cập nhật kế hoạch từ link');
+        }}
+        onSaveNew={() => {
+          if (!incoming) return;
+          const exists = plans.some((p) => p.id === incoming.id);
+          store.addPlan(exists ? { ...incoming, id: uid(), name: `${incoming.name} (bản sao)` } : incoming, true);
+          finishImport('Đã lưu kế hoạch vào máy này');
+        }}
+        onDismiss={() => {
+          setIncoming(null);
+          clearShareHash();
+        }}
+      />
+    </AppShell>
   );
 }

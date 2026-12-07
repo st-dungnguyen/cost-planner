@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { formatShort, formatVND, parseMoney } from './money';
 import { canChiYear, solarToLunar } from './lunar';
 import { activityDue, computeTotals, createPlanFromTemplate } from './plan';
-import { decodePlan, encodePlan, pack } from './share';
+import { decodePlan, encodePlan, pack, readShareCode, toBase64Url } from './share';
+import { deflateSync, strToU8 } from 'fflate';
 import { weddingTemplate } from '../templates/wedding';
 import { daysFromToday, formatDateVi } from './dates';
 
@@ -108,7 +109,7 @@ describe('share link', () => {
     plan.categories[1].items[0].paid = 3_000_000;
 
     const code = await encodePlan(plan);
-    expect(code).toMatch(/^[A-Za-z0-9_-]+$/);
+    expect(code).toMatch(/^2\.[A-Za-z0-9_-]+$/);
     const back = await decodePlan(code);
 
     expect(back.id).toBe(plan.id);
@@ -122,5 +123,43 @@ describe('share link', () => {
 
   it('rejects broken codes', async () => {
     await expect(decodePlan('not-a-real-code')).rejects.toThrow();
+  });
+
+  it('keeps links short enough for chat apps and a scannable QR', async () => {
+    const plan = createPlanFromTemplate(weddingTemplate);
+    expect((await encodePlan(plan)).length).toBeLessThan(160);
+
+    // a realistically edited plan: renamed, dated, re-priced, items added/removed
+    plan.name = 'Đám cưới Minh & Lan';
+    plan.events[5].date = '2027-01-16';
+    plan.events[5].location = 'Trung tâm tiệc cưới White Palace';
+    plan.categories.forEach((c, ci) => c.items.forEach((it, ii) => (it.unitPrice += (ci + ii) * 100_000)));
+    plan.categories[3].items.push({ ...plan.categories[3].items[0], id: 'x1', name: 'Xe hoa thêm cho nhà gái', unitPrice: 2_500_000 });
+    plan.categories[0].items.splice(1, 1);
+    plan.activities.slice(0, 6).forEach((a) => (a.done = true));
+    const code = await encodePlan(plan);
+    expect(code.length).toBeLessThan(900);
+    expect(pack(await decodePlan(code))).toEqual(pack(plan));
+  });
+
+  it('still opens links made by the first version (raw deflate, no dictionary)', async () => {
+    const plan = createPlanFromTemplate(weddingTemplate);
+    const legacy = toBase64Url(deflateSync(strToU8(JSON.stringify(pack(plan)))));
+    expect(pack(await decodePlan(legacy))).toEqual(pack(plan));
+  });
+
+  it('rejects a link cut short by a chat app', async () => {
+    const plan = createPlanFromTemplate(weddingTemplate);
+    plan.name = 'Một cái tên khá dài để link không quá ngắn';
+    const code = await encodePlan(plan);
+    await expect(decodePlan(code.slice(0, Math.floor(code.length * 0.6)))).rejects.toThrow();
+  });
+});
+
+describe('share url', () => {
+  it('reads the code from the hash or, as a fallback, the query', () => {
+    expect(readShareCode('#p=2.abc', '')).toBe('2.abc');
+    expect(readShareCode('', '?p=2.abc&x=1')).toBe('2.abc');
+    expect(readShareCode('', '')).toBeNull();
   });
 });

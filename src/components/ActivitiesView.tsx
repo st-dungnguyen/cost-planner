@@ -1,7 +1,11 @@
 import { useState, type FormEvent } from 'react';
+import { ActionIcon, Alert, Badge, Box, Button, Card, Checkbox, Flex, Group, NativeSelect, Progress, SegmentedControl, Stack, Text, TextInput, Textarea, Tooltip } from '@mantine/core';
+import { DatePickerInput } from '@mantine/dates';
+import { IconBulb, IconCalendar, IconPlus, IconX } from '@tabler/icons-react';
 import type { Activity, Plan } from '../types';
 import type { UpdatePlan } from '../store';
-import { NumberField } from './NumberField';
+import { MoneyInput } from './MoneyInput';
+import { STATUS_COLOR } from './EventsView';
 import { useNow } from '../lib/hooks';
 import { daysFromToday, formatShortDate, offsetLabel, relativeLabel } from '../lib/dates';
 import { activityDue, primaryDate } from '../lib/plan';
@@ -17,7 +21,7 @@ type Filter = 'all' | 'todo' | 'done';
 export function ActivitiesView({ plan, update }: Props) {
   const now = useNow(60_000);
   const [title, setTitle] = useState('');
-  const [date, setDate] = useState('');
+  const [date, setDate] = useState<string | null>(null);
   const [filter, setFilter] = useState<Filter>('all');
 
   const primary = primaryDate(plan);
@@ -41,7 +45,7 @@ export function ActivitiesView({ plan, update }: Props) {
     if (!t) return;
     update((d) => void d.activities.push({ id: uid(), title: t, dueDate: date || undefined, cost: 0, done: false }));
     setTitle('');
-    setDate('');
+    setDate(null);
   };
 
   const edit = (id: string) => (fn: (a: Activity) => void) =>
@@ -51,58 +55,84 @@ export function ActivitiesView({ plan, update }: Props) {
     });
 
   return (
-    <div className="acts">
-      <div className="acts-head card">
-        <div className="acts-progress">
-          <b>
-            {done}/{total}
-          </b>{' '}
-          việc đã xong
-          <div className="meter" aria-hidden="true">
-            <span style={{ width: `${total ? (done / total) * 100 : 0}%` }} />
-          </div>
-        </div>
-        <div className="seg" role="radiogroup" aria-label="Lọc">
-          {(
-            [
-              ['all', 'Tất cả'],
-              ['todo', 'Chưa xong'],
-              ['done', 'Đã xong'],
-            ] as const
-          ).map(([k, label]) => (
-            <button key={k} role="radio" aria-checked={filter === k} className={filter === k ? 'on' : ''} onClick={() => setFilter(k)}>
-              {label}
-            </button>
-          ))}
-        </div>
-      </div>
+    <Stack gap="md">
+      <Card padding="md">
+        <Flex gap="md" align={{ base: 'stretch', sm: 'center' }} direction={{ base: 'column', sm: 'row' }}>
+          <Box style={{ flex: 1 }}>
+            <Text size="sm">
+              <b>
+                {done}/{total}
+              </b>{' '}
+              việc đã xong
+            </Text>
+            <Progress mt={6} radius="xl" value={total ? (done / total) * 100 : 0} aria-label="Tiến độ" />
+          </Box>
+          <SegmentedControl
+            value={filter}
+            onChange={(v) => setFilter(v as Filter)}
+            data={[
+              { value: 'all', label: 'Tất cả' },
+              { value: 'todo', label: 'Chưa xong' },
+              { value: 'done', label: 'Đã xong' },
+            ]}
+            size="xs"
+          />
+        </Flex>
+      </Card>
 
-      <form className="act-add card" onSubmit={add}>
-        <input
-          value={title}
-          onChange={(e) => setTitle(e.target.value)}
-          placeholder="Thêm hoạt động, ví dụ: Đi xem nhẫn cưới"
-          aria-label="Tên hoạt động"
-        />
-        <input type="date" value={date} onChange={(e) => setDate(e.target.value)} aria-label="Ngày thực hiện" />
-        <button className="btn primary" disabled={!title.trim()}>
-          Thêm
-        </button>
-      </form>
+      <Card padding="sm" component="form" onSubmit={add}>
+        <Flex gap="xs" direction={{ base: 'column', sm: 'row' }}>
+          <TextInput
+            style={{ flex: 1 }}
+            value={title}
+            onChange={(e) => setTitle(e.target.value)}
+            placeholder="Thêm hoạt động, ví dụ: Đi xem nhẫn cưới"
+            aria-label="Tên hoạt động"
+          />
+          <Group gap="xs" wrap="nowrap">
+            <DatePickerInput
+              style={{ flex: 1 }}
+              miw={150}
+              placeholder="Ngày thực hiện"
+              valueFormat="DD/MM/YYYY"
+              clearable
+              leftSection={<IconCalendar size={16} />}
+              value={date}
+              onChange={setDate}
+              aria-label="Ngày thực hiện"
+            />
+            <Button type="submit" leftSection={<IconPlus size={16} />} disabled={!title.trim()}>
+              Thêm
+            </Button>
+          </Group>
+        </Flex>
+      </Card>
 
       {!primary && plan.activities.some((a) => a.offsetDays != null) && (
-        <p className="hint">
-          💡 Nhập ngày cho <b>{primaryEvent?.name ?? 'sự kiện chính'}</b> ở tab Sự kiện để xem ngày gợi ý cho từng việc.
-        </p>
+        <Alert variant="light" color="yellow" icon={<IconBulb size={18} />} p="sm">
+          Nhập ngày cho <b>{primaryEvent?.name ?? 'sự kiện chính'}</b> ở tab Sự kiện để xem ngày gợi ý cho từng việc.
+        </Alert>
       )}
 
-      <ul className="act-list card">
+      <Card padding={0}>
         {rows.map(({ a, due }) => (
-          <ActivityRow key={a.id} a={a} due={due} now={now} plan={plan} edit={edit(a.id)} onRemove={() => update((d) => void (d.activities = d.activities.filter((x) => x.id !== a.id)))} />
+          <ActivityRow
+            key={a.id}
+            a={a}
+            due={due}
+            now={now}
+            plan={plan}
+            edit={edit(a.id)}
+            onRemove={() => update((d) => void (d.activities = d.activities.filter((x) => x.id !== a.id)))}
+          />
         ))}
-        {rows.length === 0 && <li className="act-empty muted">Không có hoạt động nào.</li>}
-      </ul>
-    </div>
+        {rows.length === 0 && (
+          <Text c="dimmed" ta="center" p="lg">
+            Không có hoạt động nào.
+          </Text>
+        )}
+      </Card>
+    </Stack>
   );
 }
 
@@ -118,50 +148,88 @@ interface RowProps {
 function ActivityRow({ a, due, now, plan, edit, onRemove }: RowProps) {
   const days = due.date ? daysFromToday(due.date, now) : null;
   const status = a.done ? 'done' : days == null ? 'none' : days < 0 ? 'overdue' : days <= 7 ? 'soon' : 'ok';
+  const costProps = {
+    size: 'xs',
+    currency: true,
+    placeholder: 'Chi phí',
+    'aria-label': 'Chi phí',
+    title: 'Chi phí riêng của hoạt động (được cộng vào tổng)',
+    value: a.cost,
+    onChange: (v: number) => edit((x) => void (x.cost = v)),
+  } as const;
 
   return (
-    <li className={`act is-${status}`}>
-      <input type="checkbox" checked={a.done} onChange={(e) => edit((x) => void (x.done = e.target.checked))} aria-label="Đã xong" />
-      <div className="act-main">
-        <input className="act-title" value={a.title} onChange={(e) => edit((x) => void (x.title = e.target.value))} aria-label="Tên hoạt động" />
-        <div className="act-meta">
-          <input
-            type="date"
-            value={a.dueDate ?? ''}
-            onChange={(e) => edit((x) => void (x.dueDate = e.target.value || undefined))}
-            aria-label="Ngày thực hiện"
+    <Box px="sm" py="xs" className={`row-sep act-row${a.done ? ' is-done' : ''}`}>
+      <Group wrap="nowrap" align="flex-start" gap="xs">
+        <Checkbox
+          mt={8}
+          checked={a.done}
+          onChange={(e) => edit((x) => void (x.done = e.target.checked))}
+          aria-label="Đã xong"
+        />
+        <Box style={{ flex: 1, minWidth: 0 }}>
+          <Textarea
+            variant="unstyled"
+            autosize
+            minRows={1}
+            value={a.title}
+            onChange={(e) => edit((x) => void (x.title = e.target.value.replace(/\n/g, ' ')))}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') {
+                e.preventDefault();
+                e.currentTarget.blur();
+              }
+            }}
+            aria-label="Tên hoạt động"
+            classNames={{ input: 'inline-edit act-title' }}
           />
-          {due.suggested && due.date && (
-            <span className="act-suggest" title="Tính từ ngày của sự kiện chính">
-              Gợi ý {formatShortDate(due.date)} ({offsetLabel(a.offsetDays!)})
-            </span>
-          )}
-          {!due.date && a.offsetDays != null && <span className="act-suggest">Nên làm {offsetLabel(a.offsetDays)} sự kiện chính</span>}
-          {days != null && !a.done && (
-            <span className={`chip ${status}`}>{days < 0 ? `Trễ ${-days} ngày` : relativeLabel(days)}</span>
-          )}
-          {plan.events.length > 0 && (
-            <select
-              value={a.eventId ?? ''}
-              onChange={(e) => edit((x) => void (x.eventId = e.target.value || undefined))}
-              aria-label="Gắn với sự kiện"
-            >
-              <option value="">Không gắn sự kiện</option>
-              {plan.events.map((ev) => (
-                <option key={ev.id} value={ev.id}>
-                  {ev.icon} {ev.name}
-                </option>
-              ))}
-            </select>
-          )}
-        </div>
-      </div>
-      <div className="act-cost" title="Chi phí riêng của hoạt động (được cộng vào tổng)">
-        <NumberField value={a.cost} onChange={(v) => edit((x) => void (x.cost = v))} ariaLabel="Chi phí" placeholder="Chi phí" suffix />
-      </div>
-      <button className="icon-btn" onClick={onRemove} aria-label={`Xóa ${a.title}`} title="Xóa hoạt động">
-        ✕
-      </button>
-    </li>
+          <Group gap={6} wrap="wrap" mt={2}>
+            <DatePickerInput
+              size="xs"
+              w={128}
+              placeholder="Chọn ngày"
+              valueFormat="DD/MM/YYYY"
+              clearable
+              value={a.dueDate ?? null}
+              onChange={(v) => edit((x) => void (x.dueDate = v || undefined))}
+              aria-label="Ngày thực hiện"
+            />
+            {due.suggested && due.date && (
+              <Tooltip label="Tính từ ngày của sự kiện chính">
+                <Text size="xs" c="dimmed" fs="italic">
+                  Gợi ý {formatShortDate(due.date)} ({offsetLabel(a.offsetDays!)})
+                </Text>
+              </Tooltip>
+            )}
+            {!due.date && a.offsetDays != null && (
+              <Text size="xs" c="dimmed" fs="italic">
+                Nên làm {offsetLabel(a.offsetDays)} sự kiện chính
+              </Text>
+            )}
+            {days != null && !a.done && (
+              <Badge variant="light" size="sm" color={STATUS_COLOR[status]}>
+                {days < 0 ? `Trễ ${-days} ngày` : relativeLabel(days)}
+              </Badge>
+            )}
+            {plan.events.length > 0 && (
+              <NativeSelect
+                size="xs"
+                value={a.eventId ?? ''}
+                onChange={(e) => edit((x) => void (x.eventId = e.target.value || undefined))}
+                aria-label="Gắn với sự kiện"
+                data={[{ value: '', label: 'Không gắn sự kiện' }, ...plan.events.map((ev) => ({ value: ev.id, label: `${ev.icon} ${ev.name}` }))]}
+                maw={200}
+              />
+            )}
+            {/* narrow screens: cost joins the meta line instead of squeezing the title */}
+            <MoneyInput hiddenFrom="sm" w={120} {...costProps} />
+          </Group>
+        </Box>
+        <MoneyInput visibleFrom="sm" w={140} mt={4} {...costProps} />
+        <ActionIcon variant="subtle" color="gray" mt={4} onClick={onRemove} aria-label={`Xóa ${a.title}`}>
+          <IconX size={16} />
+        </ActionIcon>
+      </Group>
+    </Box>
   );
 }

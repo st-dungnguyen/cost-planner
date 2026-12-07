@@ -1,8 +1,27 @@
-import { useLayoutEffect, useRef } from 'react';
-import type { BudgetItem, Category, Payer, Plan, PlannerTemplate } from '../types';
+import {
+  ActionIcon,
+  Box,
+  Button,
+  Card,
+  Checkbox,
+  Collapse,
+  Grid,
+  Group,
+  Kbd,
+  NativeSelect,
+  Stack,
+  Text,
+  TextInput,
+  Textarea,
+  Tooltip,
+} from '@mantine/core';
+import { useMediaQuery } from '@mantine/hooks';
+import { modals } from '@mantine/modals';
+import { IconCheck, IconChevronDown, IconChevronsDown, IconChevronsUp, IconPlus, IconTrash, IconX } from '@tabler/icons-react';
+import type { BudgetItem, Category, IncomeItem, Payer, Plan, PlannerTemplate } from '../types';
 import type { UpdatePlan } from '../store';
-import { NumberField } from './NumberField';
-import { formatNumber, formatVND } from '../lib/money';
+import { MoneyInput } from './MoneyInput';
+import { formatVND } from '../lib/money';
 import { lineTotal, newItem, type CategoryTotal, type Totals } from '../lib/plan';
 import { uid } from '../lib/id';
 
@@ -13,6 +32,9 @@ interface Props {
   update: UpdatePlan;
 }
 
+/** Wide screens get one line per item with a column header; narrow ones get labelled fields. */
+const useWide = () => useMediaQuery('(min-width: 62em)', true, { getInitialValueInEffect: false });
+
 export function BudgetView({ plan, template, totals, update }: Props) {
   const allCollapsed = plan.categories.length > 0 && plan.categories.every((c) => c.collapsed);
 
@@ -22,26 +44,32 @@ export function BudgetView({ plan, template, totals, update }: Props) {
     });
 
   return (
-    <div className="budget">
-      <div className="toolbar">
-        <p className="muted small">
-          {plan.categories.length} hạng mục · {totals.includedCount}/{totals.itemCount} khoản đang tính · Mẹo: gõ{' '}
-          <kbd>500k</kbd> <kbd>5tr</kbd> <kbd>1,2 tỷ</kbd>
-        </p>
-        <div className="toolbar-actions">
+    <Stack gap="md">
+      <Group justify="space-between" gap="xs">
+        <Text size="sm" c="dimmed">
+          {plan.categories.length} hạng mục · {totals.includedCount}/{totals.itemCount} khoản đang tính
+          <Text span inherit visibleFrom="sm">
+            {' '}
+            · Gõ tắt: <Kbd size="xs">500k</Kbd> <Kbd size="xs">5tr</Kbd> <Kbd size="xs">1,2 tỷ</Kbd>
+          </Text>
+        </Text>
+        <Group gap="xs">
           {plan.categories.length > 0 && (
-            <button
-              className="btn ghost sm"
+            <Button
+              variant="subtle"
+              size="xs"
+              color="gray"
+              leftSection={allCollapsed ? <IconChevronsDown size={14} /> : <IconChevronsUp size={14} />}
               onClick={() => update((d) => d.categories.forEach((c) => (c.collapsed = !allCollapsed)))}
             >
-              {allCollapsed ? 'Mở rộng tất cả' : 'Thu gọn tất cả'}
-            </button>
+              {allCollapsed ? 'Mở tất cả' : 'Thu gọn tất cả'}
+            </Button>
           )}
-          <button className="btn sm" onClick={addCategory}>
-            ＋ Thêm hạng mục
-          </button>
-        </div>
-      </div>
+          <Button variant="light" size="xs" leftSection={<IconPlus size={14} />} onClick={addCategory}>
+            Thêm hạng mục
+          </Button>
+        </Group>
+      </Group>
 
       {plan.categories.map((c, idx) => (
         <CategoryCard
@@ -55,16 +83,18 @@ export function BudgetView({ plan, template, totals, update }: Props) {
       ))}
 
       {plan.categories.length === 0 && (
-        <div className="empty card">
-          <p>Chưa có hạng mục nào.</p>
-          <button className="btn primary" onClick={addCategory}>
-            ＋ Thêm hạng mục đầu tiên
-          </button>
-        </div>
+        <Card padding="xl">
+          <Stack align="center" gap="sm">
+            <Text c="dimmed">Chưa có hạng mục nào.</Text>
+            <Button leftSection={<IconPlus size={16} />} onClick={addCategory}>
+              Thêm hạng mục đầu tiên
+            </Button>
+          </Stack>
+        </Card>
       )}
 
       <IncomeCard plan={plan} template={template} totals={totals} update={update} />
-    </div>
+    </Stack>
   );
 }
 
@@ -79,6 +109,7 @@ interface CategoryProps {
 }
 
 function CategoryCard({ cat, total, payers, payerTitle, update }: CategoryProps) {
+  const wide = useWide();
   const edit = (fn: (c: Category) => void) =>
     update((d) => {
       const c = d.categories.find((x) => x.id === cat.id);
@@ -91,291 +122,359 @@ function CategoryCard({ cat, total, payers, payerTitle, update }: CategoryProps)
     });
   const hasPayers = payers.length > 0;
   const paidPct = total.total > 0 ? Math.min(total.paid / total.total, 1) : 0;
+  const open = !cat.collapsed;
+
+  const confirmDelete = () =>
+    modals.openConfirmModal({
+      title: 'Xóa hạng mục?',
+      children: (
+        <Text size="sm">
+          Xóa “{cat.name}” cùng {cat.items.length} khoản chi bên trong. Thao tác này không hoàn tác được.
+        </Text>
+      ),
+      labels: { confirm: 'Xóa hạng mục', cancel: 'Hủy' },
+      confirmProps: { color: 'red' },
+      onConfirm: () => update((d) => void (d.categories = d.categories.filter((c) => c.id !== cat.id))),
+    });
 
   return (
-    <section className={`card cat${cat.collapsed ? ' is-collapsed' : ''}`}>
-      <header className="cat-head">
-        <button
-          className="cat-toggle"
+    <Card padding={0}>
+      <Group wrap="nowrap" gap={6} px="xs" py={8} className="cat-head">
+        <ActionIcon
+          variant="subtle"
+          color="gray"
           onClick={() => edit((c) => void (c.collapsed = !c.collapsed))}
-          aria-expanded={!cat.collapsed}
-          aria-label={cat.collapsed ? 'Mở rộng' : 'Thu gọn'}
+          aria-expanded={open}
+          aria-label={open ? 'Thu gọn' : 'Mở rộng'}
         >
-          ▾
-        </button>
-        <input
-          className="cat-icon"
+          <IconChevronDown size={18} className="chevron" data-open={open || undefined} />
+        </ActionIcon>
+        <TextInput
+          variant="unstyled"
+          w={40}
           value={cat.icon}
           onChange={(e) => edit((c) => void (c.icon = e.target.value))}
           aria-label="Biểu tượng"
+          classNames={{ input: 'inline-edit emoji-input' }}
         />
-        <input
-          className="cat-name"
-          value={cat.name}
-          onChange={(e) => edit((c) => void (c.name = e.target.value))}
-          aria-label="Tên hạng mục"
-        />
-        <span className="cat-meta">
-          {total.includedCount}/{total.count} khoản
-          {total.paid > 0 && <> · đã chi {Math.round(paidPct * 100)}%</>}
-        </span>
-        <span className="cat-total">{formatVND(total.total)}</span>
-        <button
-          className="icon-btn"
-          title="Xóa hạng mục"
-          aria-label={`Xóa hạng mục ${cat.name}`}
-          onClick={() => {
-            if (confirm(`Xóa hạng mục “${cat.name}” và ${cat.items.length} khoản chi bên trong?`))
-              update((d) => void (d.categories = d.categories.filter((c) => c.id !== cat.id)));
-          }}
-        >
-          🗑
-        </button>
-      </header>
+        <Box style={{ flex: 1, minWidth: 0 }}>
+          <TextInput
+            variant="unstyled"
+            value={cat.name}
+            onChange={(e) => edit((c) => void (c.name = e.target.value))}
+            aria-label="Tên hạng mục"
+            classNames={{ input: 'inline-edit cat-name' }}
+          />
+          <Text size="xs" c="dimmed" pl={6}>
+            {total.includedCount}/{total.count} khoản
+            {total.paid > 0 && <> · đã chi {Math.round(paidPct * 100)}%</>}
+            <Text span inherit hiddenFrom="sm" fw={700} c="var(--mantine-color-text)">
+              {' '}
+              · {formatVND(total.total)}
+            </Text>
+          </Text>
+        </Box>
+        <Text fw={700} visibleFrom="sm" style={{ whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' }}>
+          {formatVND(total.total)}
+        </Text>
+        <Tooltip label="Xóa hạng mục">
+          <ActionIcon variant="subtle" color="red" onClick={confirmDelete} aria-label={`Xóa hạng mục ${cat.name}`}>
+            <IconTrash size={16} />
+          </ActionIcon>
+        </Tooltip>
+      </Group>
 
-      {!cat.collapsed && (
-        <div className={`items${hasPayers ? ' has-payers' : ''}`} role="table" aria-label={cat.name}>
-          <div className="item item-head" role="row">
-            <span title="Tính vào tổng">✓</span>
-            <span>Khoản chi</span>
-            <span className="r">SL</span>
-            <span className="r">Đơn giá (₫)</span>
-            <span className="r">Thành tiền</span>
-            {hasPayers && <span>{payerTitle}</span>}
-            <span className="r">Đã chi / cọc</span>
-            <span />
-          </div>
-          {cat.items.map((item) => (
-            <ItemRow
-              key={item.id}
-              item={item}
-              payers={payers}
-              payerTitle={payerTitle}
-              edit={editItem(item.id)}
-              onRemove={() => edit((c) => void (c.items = c.items.filter((x) => x.id !== item.id)))}
-            />
-          ))}
-          <button className="add-row" onClick={() => edit((c) => void c.items.push(newItem()))}>
-            ＋ Thêm khoản chi
-          </button>
-        </div>
-      )}
-    </section>
+      <Collapse expanded={open}>
+        {wide && (
+          <Grid columns={24} gap="xs" px="sm" py={6} className="items-head" aria-hidden>
+            <Grid.Col span={hasPayers ? 9 : 10} pl={42}>
+              Khoản chi
+            </Grid.Col>
+            <Grid.Col span={hasPayers ? 3 : 4}>Số lượng</Grid.Col>
+            <Grid.Col span={hasPayers ? 4 : 5} ta="right">
+              Đơn giá (₫)
+            </Grid.Col>
+            {hasPayers && <Grid.Col span={4}>{payerTitle}</Grid.Col>}
+            <Grid.Col span={hasPayers ? 4 : 5} ta="right">
+              Đã chi / cọc
+            </Grid.Col>
+          </Grid>
+        )}
+        {cat.items.map((item) => (
+          <ItemRow
+            key={item.id}
+            item={item}
+            wide={wide}
+            payers={payers}
+            payerTitle={payerTitle}
+            edit={editItem(item.id)}
+            onRemove={() => edit((c) => void (c.items = c.items.filter((x) => x.id !== item.id)))}
+          />
+        ))}
+        <Box px="sm" py={8} className="row-sep">
+          <Button variant="subtle" size="xs" leftSection={<IconPlus size={14} />} onClick={() => edit((c) => void c.items.push(newItem()))}>
+            Thêm khoản chi
+          </Button>
+        </Box>
+      </Collapse>
+    </Card>
   );
 }
 
 interface ItemProps {
   item: BudgetItem;
+  wide: boolean;
   payers: Payer[];
   payerTitle: string;
   edit: (fn: (i: BudgetItem) => void) => void;
   onRemove: () => void;
 }
 
-function ItemRow({ item, payers, payerTitle, edit, onRemove }: ItemProps) {
+function ItemRow({ item, wide, payers, payerTitle, edit, onRemove }: ItemProps) {
   const total = lineTotal(item);
   const fullyPaid = total > 0 && item.paid >= total;
-  return (
-    <div className={`item${item.included ? '' : ' is-off'}`} role="row">
-      <label
-        className="c-chk"
-        title={item.included ? 'Đang tính vào tổng — bỏ chọn để loại ra' : 'Đang loại ra — chọn để tính lại'}
-      >
-        <input
-          type="checkbox"
-          checked={item.included}
-          onChange={(e) => edit((i) => void (i.included = e.target.checked))}
-          aria-label="Tính vào tổng"
-        />
-      </label>
-      <div className="c-name">
-        <AutoText
-          className="item-name"
-          value={item.name}
-          placeholder="Tên khoản chi"
-          onChange={(v) => edit((i) => void (i.name = v))}
-          ariaLabel="Tên khoản chi"
-          autoFocus={item.name === '' && total === 0}
-        />
-        <input
-          className="item-note"
-          value={item.note ?? ''}
-          placeholder="Ghi chú…"
-          onChange={(e) => edit((i) => void (i.note = e.target.value))}
-          aria-label="Ghi chú"
-        />
-      </div>
-      <div className="c-qty" data-label="Số lượng">
-        <NumberField value={item.quantity} onChange={(v) => edit((i) => void (i.quantity = v))} ariaLabel="Số lượng" />
-        <input
-          className="item-unit"
-          value={item.unit ?? ''}
-          placeholder="đv"
-          onChange={(e) => edit((i) => void (i.unit = e.target.value))}
-          aria-label="Đơn vị"
-        />
-      </div>
-      <div className="c-price" data-label="Đơn giá">
-        <NumberField value={item.unitPrice} onChange={(v) => edit((i) => void (i.unitPrice = v))} ariaLabel="Đơn giá" />
-      </div>
-      <div className="c-total" data-label="Thành tiền">
-        {formatNumber(total)}
-      </div>
-      {payers.length > 0 && (
-        <div className="c-payer" data-label={payerTitle}>
-          <select
-            value={item.payerId ?? ''}
-            onChange={(e) => edit((i) => void (i.payerId = e.target.value || undefined))}
-            aria-label={payerTitle}
-          >
-            <option value="">—</option>
-            {payers.map((p) => (
-              <option key={p.id} value={p.id}>
-                {p.name}
-              </option>
-            ))}
-          </select>
-        </div>
-      )}
-      <div className={`c-paid${fullyPaid ? ' is-paid' : ''}`} data-label="Đã chi / cọc">
-        <NumberField value={item.paid} onChange={(v) => edit((i) => void (i.paid = v))} ariaLabel="Đã chi / đặt cọc" />
-        <button
-          className="mini-btn"
-          title={fullyPaid ? 'Đã chi đủ — bấm để đặt lại 0' : 'Đánh dấu đã chi đủ'}
-          aria-label={fullyPaid ? 'Đặt lại đã chi' : 'Đánh dấu đã chi đủ'}
-          onClick={() => edit((i) => void (i.paid = fullyPaid ? 0 : lineTotal(i)))}
-          disabled={total === 0}
-        >
-          {fullyPaid ? '✓' : '○'}
-        </button>
-      </div>
-      <button className="icon-btn c-del" onClick={onRemove} title="Xóa khoản chi" aria-label={`Xóa ${item.name}`}>
-        ✕
-      </button>
-    </div>
-  );
-}
+  const hasPayers = payers.length > 0;
+  const size = wide ? 'xs' : 'sm';
+  const label = (s: string) => (wide ? undefined : s);
 
-/** Single-line text that wraps and grows instead of cutting long names. */
-function AutoText({
-  value,
-  onChange,
-  ariaLabel,
-  className,
-  placeholder,
-  autoFocus,
-}: {
-  value: string;
-  onChange: (v: string) => void;
-  ariaLabel: string;
-  className?: string;
-  placeholder?: string;
-  autoFocus?: boolean;
-}) {
-  const ref = useRef<HTMLTextAreaElement>(null);
-  useLayoutEffect(() => {
-    const el = ref.current;
-    if (!el) return;
-    const fit = () => {
-      el.style.height = 'auto';
-      el.style.height = `${el.scrollHeight}px`;
-    };
-    fit();
-    const ro = new ResizeObserver(fit);
-    ro.observe(el);
-    return () => ro.disconnect();
-  }, [value]);
   return (
-    <textarea
-      ref={ref}
-      rows={1}
-      className={className}
-      value={value}
-      placeholder={placeholder}
-      aria-label={ariaLabel}
-      autoFocus={autoFocus}
-      onChange={(e) => onChange(e.target.value.replace(/\n/g, ' '))}
-      onKeyDown={(e) => {
-        if (e.key === 'Enter') {
-          e.preventDefault();
-          e.currentTarget.blur();
-        }
-      }}
-    />
+    <Box px="sm" py={8} className={`row-sep item-row${item.included ? '' : ' is-off'}`}>
+      <Grid columns={24} gap="xs" align="flex-start">
+        <Grid.Col span={{ base: 24, md: hasPayers ? 9 : 10 }}>
+          <Group wrap="nowrap" align="flex-start" gap={8}>
+            <Tooltip label={item.included ? 'Đang tính vào tổng — bỏ chọn để loại ra' : 'Đang loại ra — chọn để tính lại'} openDelay={400}>
+              <Checkbox
+                mt={wide ? 6 : 9}
+                checked={item.included}
+                onChange={(e) => edit((i) => void (i.included = e.target.checked))}
+                aria-label="Tính vào tổng"
+              />
+            </Tooltip>
+            <Box style={{ flex: 1, minWidth: 0 }}>
+              <Textarea
+                variant="unstyled"
+                autosize
+                minRows={1}
+                size={size}
+                value={item.name}
+                placeholder="Tên khoản chi"
+                aria-label="Tên khoản chi"
+                autoFocus={item.name === '' && total === 0}
+                classNames={{ input: 'inline-edit item-name' }}
+                onChange={(e) => edit((i) => void (i.name = e.target.value.replace(/\n/g, ' ')))}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault();
+                    e.currentTarget.blur();
+                  }
+                }}
+              />
+              <TextInput
+                variant="unstyled"
+                size="xs"
+                value={item.note ?? ''}
+                placeholder="Ghi chú…"
+                aria-label="Ghi chú"
+                classNames={{ input: 'inline-edit item-note' }}
+                onChange={(e) => edit((i) => void (i.note = e.target.value))}
+              />
+              <Text size="xs" c="dimmed" pl={6} className="item-total">
+                Thành tiền: <b>{formatVND(total)}</b>
+              </Text>
+            </Box>
+            <Tooltip label="Xóa khoản chi" openDelay={400}>
+              <ActionIcon variant="subtle" color="gray" onClick={onRemove} aria-label={`Xóa ${item.name}`} mt={wide ? 2 : 4}>
+                <IconX size={16} />
+              </ActionIcon>
+            </Tooltip>
+          </Group>
+        </Grid.Col>
+
+        <Grid.Col span={{ base: 12, md: hasPayers ? 3 : 4 }}>
+          <Group gap={4} wrap="nowrap" align="flex-end">
+            <MoneyInput
+              size={size}
+              label={label('Số lượng')}
+              aria-label="Số lượng"
+              value={item.quantity}
+              onChange={(v) => edit((i) => void (i.quantity = v))}
+              style={{ flex: 1, minWidth: 0 }}
+            />
+            <TextInput
+              size={size}
+              w={wide ? 52 : 64}
+              label={label('Đơn vị')}
+              aria-label="Đơn vị"
+              placeholder="đv"
+              value={item.unit ?? ''}
+              onChange={(e) => edit((i) => void (i.unit = e.target.value))}
+            />
+          </Group>
+        </Grid.Col>
+
+        <Grid.Col span={{ base: 12, md: hasPayers ? 4 : 5 }}>
+          <MoneyInput
+            size={size}
+            label={label('Đơn giá (₫)')}
+            aria-label="Đơn giá"
+            value={item.unitPrice}
+            onChange={(v) => edit((i) => void (i.unitPrice = v))}
+          />
+        </Grid.Col>
+
+        {hasPayers && (
+          <Grid.Col span={{ base: 12, md: 4 }}>
+            <NativeSelect
+              size={size}
+              label={label(payerTitle)}
+              aria-label={payerTitle}
+              value={item.payerId ?? ''}
+              onChange={(e) => edit((i) => void (i.payerId = e.target.value || undefined))}
+              data={[{ value: '', label: '—' }, ...payers.map((p) => ({ value: p.id, label: p.name }))]}
+            />
+          </Grid.Col>
+        )}
+
+        <Grid.Col span={{ base: hasPayers ? 12 : 24, md: hasPayers ? 4 : 5 }}>
+          <MoneyInput
+            size={size}
+            label={label('Đã chi / cọc')}
+            aria-label="Đã chi / đặt cọc"
+            value={item.paid}
+            onChange={(v) => edit((i) => void (i.paid = v))}
+            inputStyle={fullyPaid ? { color: 'var(--mantine-color-green-8)', fontWeight: 600 } : undefined}
+            rightSectionPointerEvents="all"
+            rightSection={
+              <Tooltip label={fullyPaid ? 'Đã chi đủ — bấm để đặt lại 0' : 'Đánh dấu đã chi đủ'}>
+                <ActionIcon
+                  size={wide ? 'sm' : 'md'}
+                  radius="xl"
+                  variant={fullyPaid ? 'filled' : 'subtle'}
+                  color={fullyPaid ? 'green' : 'gray'}
+                  disabled={total === 0}
+                  onClick={() => edit((i) => void (i.paid = fullyPaid ? 0 : lineTotal(i)))}
+                  aria-label={fullyPaid ? 'Đặt lại đã chi' : 'Đánh dấu đã chi đủ'}
+                >
+                  <IconCheck size={14} />
+                </ActionIcon>
+              </Tooltip>
+            }
+          />
+        </Grid.Col>
+      </Grid>
+    </Box>
   );
 }
 
 /* ---------- income ---------- */
 
 function IncomeCard({ plan, template, totals, update }: Props) {
-  const editIncome = (id: string, fn: (i: Plan['incomes'][number]) => void) =>
+  const wide = useWide();
+  const size = wide ? 'xs' : 'sm';
+  const label = (s: string) => (wide ? undefined : s);
+  const editIncome = (id: string, fn: (i: IncomeItem) => void) =>
     update((d) => {
       const i = d.incomes.find((x) => x.id === id);
       if (i) fn(i);
     });
+
   return (
-    <section className="card cat income">
-      <header className="cat-head">
-        <span className="cat-icon static">🧧</span>
-        <div className="cat-name static">
-          {template.labels.incomeTitle}
-          <small className="muted">{template.labels.incomeHint}</small>
-        </div>
-        <span className="cat-total plus">+ {formatVND(totals.income)}</span>
-      </header>
-      <div className="items income-items">
-        {plan.incomes.map((inc) => (
-          <div className="item" key={inc.id}>
-            <div className="c-name">
-              <AutoText
-                className="item-name"
-                value={inc.name}
-                placeholder="Tên khoản thu"
-                onChange={(v) => editIncome(inc.id, (i) => void (i.name = v))}
-                ariaLabel="Tên khoản thu"
-              />
-              {inc.note && <span className="item-note static">{inc.note}</span>}
-            </div>
-            <div className="c-qty" data-label="Số lượng">
-              <NumberField
-                value={inc.quantity}
-                onChange={(v) => editIncome(inc.id, (i) => void (i.quantity = v))}
-                ariaLabel="Số lượng"
-              />
-              <input
-                className="item-unit"
-                value={inc.unit ?? ''}
-                placeholder="đv"
-                onChange={(e) => editIncome(inc.id, (i) => void (i.unit = e.target.value))}
-                aria-label="Đơn vị"
-              />
-            </div>
-            <div className="c-price" data-label="Mỗi đơn vị">
-              <NumberField
+    <Card padding={0}>
+      <Group wrap="nowrap" gap="sm" px="md" py={10} className="cat-head income-head">
+        <Text fz={22} aria-hidden>
+          🧧
+        </Text>
+        <Box style={{ flex: 1, minWidth: 0 }}>
+          <Text fw={700}>{template.labels.incomeTitle}</Text>
+          <Text size="xs" c="dimmed">
+            {template.labels.incomeHint}
+          </Text>
+        </Box>
+        <Text fw={700} c="green.8" style={{ whiteSpace: 'nowrap' }}>
+          + {formatVND(totals.income)}
+        </Text>
+      </Group>
+      {plan.incomes.map((inc) => (
+        <Box key={inc.id} px="sm" py={8} className="row-sep">
+          <Grid columns={24} gap="xs" align="flex-start">
+            <Grid.Col span={{ base: 24, md: 12 }}>
+              <Group wrap="nowrap" align="flex-start" gap={8}>
+                <Box style={{ flex: 1, minWidth: 0 }}>
+                  <Textarea
+                    variant="unstyled"
+                    autosize
+                    minRows={1}
+                    size={size}
+                    value={inc.name}
+                    placeholder="Tên khoản thu"
+                    aria-label="Tên khoản thu"
+                    classNames={{ input: 'inline-edit item-name' }}
+                    onChange={(e) => editIncome(inc.id, (i) => void (i.name = e.target.value.replace(/\n/g, ' ')))}
+                  />
+                  {inc.note && (
+                    <Text size="xs" c="dimmed" pl={6}>
+                      {inc.note}
+                    </Text>
+                  )}
+                  <Text size="xs" c="dimmed" pl={6}>
+                    Thành tiền: <b>{formatVND(lineTotal(inc))}</b>
+                  </Text>
+                </Box>
+                <ActionIcon
+                  variant="subtle"
+                  color="gray"
+                  mt={wide ? 2 : 4}
+                  onClick={() => update((d) => void (d.incomes = d.incomes.filter((x) => x.id !== inc.id)))}
+                  aria-label={`Xóa ${inc.name}`}
+                >
+                  <IconX size={16} />
+                </ActionIcon>
+              </Group>
+            </Grid.Col>
+            <Grid.Col span={{ base: 12, md: 6 }}>
+              <Group gap={4} wrap="nowrap" align="flex-end">
+                <MoneyInput
+                  size={size}
+                  label={label('Số lượng')}
+                  aria-label="Số lượng"
+                  value={inc.quantity}
+                  onChange={(v) => editIncome(inc.id, (i) => void (i.quantity = v))}
+                  style={{ flex: 1, minWidth: 0 }}
+                />
+                <TextInput
+                  size={size}
+                  w={wide ? 60 : 64}
+                  label={label('Đơn vị')}
+                  aria-label="Đơn vị"
+                  placeholder="đv"
+                  value={inc.unit ?? ''}
+                  onChange={(e) => editIncome(inc.id, (i) => void (i.unit = e.target.value))}
+                />
+              </Group>
+            </Grid.Col>
+            <Grid.Col span={{ base: 12, md: 6 }}>
+              <MoneyInput
+                size={size}
+                label={label('Mỗi đơn vị (₫)')}
+                aria-label="Số tiền mỗi đơn vị"
                 value={inc.unitPrice}
                 onChange={(v) => editIncome(inc.id, (i) => void (i.unitPrice = v))}
-                ariaLabel="Số tiền mỗi đơn vị"
               />
-            </div>
-            <div className="c-total" data-label="Thành tiền">
-              {formatNumber(lineTotal(inc))}
-            </div>
-            <button
-              className="icon-btn c-del"
-              onClick={() => update((d) => void (d.incomes = d.incomes.filter((x) => x.id !== inc.id)))}
-              aria-label={`Xóa ${inc.name}`}
-            >
-              ✕
-            </button>
-          </div>
-        ))}
-        <button
-          className="add-row"
+            </Grid.Col>
+          </Grid>
+        </Box>
+      ))}
+      <Box px="sm" py={8} className="row-sep">
+        <Button
+          variant="subtle"
+          size="xs"
+          color="green"
+          leftSection={<IconPlus size={14} />}
           onClick={() => update((d) => void d.incomes.push({ id: uid(), name: '', quantity: 1, unitPrice: 0 }))}
         >
-          ＋ Thêm khoản thu
-        </button>
-      </div>
-    </section>
+          Thêm khoản thu
+        </Button>
+      </Box>
+    </Card>
   );
 }
