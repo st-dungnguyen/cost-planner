@@ -1,3 +1,4 @@
+import { memo } from 'react';
 import {
   ActionIcon,
   Box,
@@ -24,6 +25,8 @@ import { MoneyInput } from './MoneyInput';
 import { formatVND } from '../lib/money';
 import { lineTotal, newItem, type CategoryTotal, type Totals } from '../lib/plan';
 import { uid } from '../lib/id';
+import { moveById } from '../lib/reorder';
+import { DragHandle, SortableList, useSortableRow } from './Sortable';
 
 interface Props {
   plan: Plan;
@@ -71,16 +74,22 @@ export function BudgetView({ plan, template, totals, update }: Props) {
         </Group>
       </Group>
 
-      {plan.categories.map((c, idx) => (
-        <CategoryCard
-          key={c.id}
-          cat={c}
-          total={totals.byCategory[idx]}
-          payers={plan.payers}
-          payerTitle={template.labels.payerTitle}
-          update={update}
-        />
-      ))}
+      <SortableList
+        ids={plan.categories.map((c) => c.id)}
+        label={(id) => plan.categories.find((c) => c.id === id)?.name || 'hạng mục'}
+        onMove={(a, o) => update((d) => void (d.categories = moveById(d.categories, a, o)))}
+      >
+        {plan.categories.map((c, idx) => (
+          <CategoryCard
+            key={c.id}
+            cat={c}
+            total={totals.byCategory[idx]}
+            payers={plan.payers}
+            payerTitle={template.labels.payerTitle}
+            update={update}
+          />
+        ))}
+      </SortableList>
 
       {plan.categories.length === 0 && (
         <Card padding="xl">
@@ -110,17 +119,8 @@ interface CategoryProps {
 
 function CategoryCard({ cat, total, payers, payerTitle, update }: CategoryProps) {
   const wide = useWide();
-  const edit = (fn: (c: Category) => void) =>
-    update((d) => {
-      const c = d.categories.find((x) => x.id === cat.id);
-      if (c) fn(c);
-    });
-  const editItem = (id: string) => (fn: (i: BudgetItem) => void) =>
-    edit((c) => {
-      const i = c.items.find((x) => x.id === id);
-      if (i) fn(i);
-    });
-  const hasPayers = payers.length > 0;
+  const { setNodeRef, style, handleProps, isDragging } = useSortableRow(cat.id);
+  const edit = useCategoryEdit(update, cat.id);
   const paidPct = total.total > 0 ? Math.min(total.paid / total.total, 1) : 0;
   const open = !cat.collapsed;
 
@@ -138,8 +138,9 @@ function CategoryCard({ cat, total, payers, payerTitle, update }: CategoryProps)
     });
 
   return (
-    <Card padding={0}>
+    <Card padding={0} ref={setNodeRef} style={style} shadow={isDragging ? 'md' : undefined}>
       <Group wrap="nowrap" gap={6} px="xs" py={8} className="cat-head">
+        <DragHandle handleProps={handleProps} label={cat.name || 'hạng mục'} />
         <ActionIcon
           variant="subtle"
           color="gray"
@@ -185,21 +186,63 @@ function CategoryCard({ cat, total, payers, payerTitle, update }: CategoryProps)
       </Group>
 
       <Collapse expanded={open}>
-        {wide && (
-          <Grid columns={24} gap="xs" px="sm" py={6} className="items-head" aria-hidden>
-            <Grid.Col span={hasPayers ? 9 : 10} pl={42}>
-              Khoản chi
-            </Grid.Col>
-            <Grid.Col span={hasPayers ? 3 : 4}>Số lượng</Grid.Col>
-            <Grid.Col span={hasPayers ? 4 : 5} ta="right">
-              Đơn giá (₫)
-            </Grid.Col>
-            {hasPayers && <Grid.Col span={4}>{payerTitle}</Grid.Col>}
-            <Grid.Col span={hasPayers ? 4 : 5} ta="right">
-              Đã chi / cọc
-            </Grid.Col>
-          </Grid>
-        )}
+        <CategoryBody cat={cat} wide={wide} payers={payers} payerTitle={payerTitle} update={update} hidden={isDragging} />
+      </Collapse>
+    </Card>
+  );
+}
+
+/** Edits one category inside the plan by id. */
+function useCategoryEdit(update: UpdatePlan, catId: string) {
+  return (fn: (c: Category) => void) =>
+    update((d) => {
+      const c = d.categories.find((x) => x.id === catId);
+      if (c) fn(c);
+    });
+}
+
+interface BodyProps {
+  cat: Category;
+  wide: boolean;
+  payers: Payer[];
+  payerTitle: string;
+  update: UpdatePlan;
+  /** True while the category is being dragged: only the header shows. */
+  hidden: boolean;
+}
+
+/** Memoised so pointer moves during a category drag do not re-render every item row. */
+const CategoryBody = memo(function CategoryBody({ cat, wide, payers, payerTitle, update, hidden }: BodyProps) {
+  const edit = useCategoryEdit(update, cat.id);
+  const editItem = (id: string) => (fn: (i: BudgetItem) => void) =>
+    edit((c) => {
+      const i = c.items.find((x) => x.id === id);
+      if (i) fn(i);
+    });
+  const hasPayers = payers.length > 0;
+
+  return (
+    <Box style={hidden ? { display: 'none' } : undefined}>
+      {wide && (
+        <Grid columns={24} gap="xs" px="sm" py={6} className="items-head" aria-hidden>
+          <Grid.Col span={hasPayers ? 9 : 10} pl={70}>
+            Khoản chi
+          </Grid.Col>
+          <Grid.Col span={hasPayers ? 3 : 4}>Số lượng</Grid.Col>
+          <Grid.Col span={hasPayers ? 4 : 5} ta="right">
+            Đơn giá (₫)
+          </Grid.Col>
+          {hasPayers && <Grid.Col span={4}>{payerTitle}</Grid.Col>}
+          <Grid.Col span={hasPayers ? 4 : 5} ta="right">
+            Đã chi / cọc
+          </Grid.Col>
+        </Grid>
+      )}
+      <SortableList
+        ids={cat.items.map((i) => i.id)}
+        label={(id) => cat.items.find((i) => i.id === id)?.name || 'khoản chi'}
+        onMove={(a, o) => edit((c) => void (c.items = moveById(c.items, a, o)))}
+      >
         {cat.items.map((item) => (
           <ItemRow
             key={item.id}
@@ -211,15 +254,15 @@ function CategoryCard({ cat, total, payers, payerTitle, update }: CategoryProps)
             onRemove={() => edit((c) => void (c.items = c.items.filter((x) => x.id !== item.id)))}
           />
         ))}
-        <Box px="sm" py={8} className="row-sep">
-          <Button variant="subtle" size="xs" leftSection={<IconPlus size={14} />} onClick={() => edit((c) => void c.items.push(newItem()))}>
-            Thêm khoản chi
-          </Button>
-        </Box>
-      </Collapse>
-    </Card>
+      </SortableList>
+      <Box px="sm" py={8} className="row-sep">
+        <Button variant="subtle" size="xs" leftSection={<IconPlus size={14} />} onClick={() => edit((c) => void c.items.push(newItem()))}>
+          Thêm khoản chi
+        </Button>
+      </Box>
+    </Box>
   );
-}
+});
 
 interface ItemProps {
   item: BudgetItem;
@@ -236,12 +279,14 @@ function ItemRow({ item, wide, payers, payerTitle, edit, onRemove }: ItemProps) 
   const hasPayers = payers.length > 0;
   const size = wide ? 'xs' : 'sm';
   const label = (s: string) => (wide ? undefined : s);
+  const { setNodeRef, style, handleProps } = useSortableRow(item.id);
 
   return (
-    <Box px="sm" py={8} className={`row-sep item-row${item.included ? '' : ' is-off'}`}>
+    <Box ref={setNodeRef} style={style} px="sm" py={8} className={`row-sep item-row${item.included ? '' : ' is-off'}`}>
       <Grid columns={24} gap="xs" align="flex-start">
         <Grid.Col span={{ base: 24, md: hasPayers ? 9 : 10 }}>
           <Group wrap="nowrap" align="flex-start" gap={8}>
+            <DragHandle handleProps={handleProps} label={item.name || 'khoản chi'} mt={wide ? 2 : 5} />
             <Tooltip label={item.included ? 'Đang tính vào tổng — bỏ chọn để loại ra' : 'Đang loại ra — chọn để tính lại'} openDelay={400}>
               <Checkbox
                 mt={wide ? 6 : 9}

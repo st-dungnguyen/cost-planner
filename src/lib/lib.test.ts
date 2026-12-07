@@ -6,6 +6,8 @@ import { buildShareUrl, decodePlan, encodePlan, pack, readShareCode, toBase64Url
 import { deflateSync, strToU8 } from 'fflate';
 import { weddingTemplate } from '../templates/wedding';
 import { daysFromToday, formatDateVi } from './dates';
+import { moveById } from './reorder';
+import { closestVerticalSpan } from './../components/Sortable';
 
 describe('money', () => {
   it.each([
@@ -170,5 +172,60 @@ describe('share url', () => {
     expect(buildShareUrl('2.abc', { ...loc, search: '?fbclid=XYZ&p=2.old' } as typeof loc)).toBe(
       'https://x.github.io/cost-planner/#p=2.abc',
     );
+  });
+});
+
+describe('reorder', () => {
+  const l = [{ id: 'a' }, { id: 'b' }, { id: 'c' }, { id: 'd' }];
+  const ids = (x: { id: string }[]) => x.map((i) => i.id).join('');
+  it('moves an entry down or up to the target position', () => {
+    expect(ids(moveById(l, 'a', 'c'))).toBe('bcad');
+    expect(ids(moveById(l, 'd', 'b'))).toBe('adbc');
+  });
+  it('returns the same array for an unknown or identical id', () => {
+    expect(moveById(l, 'a', 'zz')).toBe(l);
+    expect(moveById(l, 'zz', 'a')).toBe(l);
+    expect(moveById(l, 'b', 'b')).toBe(l);
+  });
+  it('keeps the new category order through a share link', async () => {
+    const p = createPlanFromTemplate(weddingTemplate);
+    const last = p.categories.at(-1)!.id;
+    p.categories = moveById(p.categories, last, p.categories[1].id);
+    const back = await decodePlan(await encodePlan(p));
+    expect(back.categories.map((c) => c.name)).toEqual(p.categories.map((c) => c.name));
+    expect(back.categories[1].name).toBe(weddingTemplate.categories.at(-1)!.name);
+  });
+});
+
+describe('closestVerticalSpan', () => {
+  const rect = (top: number, height: number) => ({ top, left: 0, width: 100, height, bottom: top + height, right: 100 });
+  const droppableRects = new Map([
+    ['a', rect(0, 100)],
+    ['b', rect(200, 100)],
+  ]);
+  const droppableContainers = [{ id: 'a' }, { id: 'b' }];
+  const run = (pointerCoordinates: { x: number; y: number } | null, collisionRect = rect(0, 10)) =>
+    closestVerticalSpan({
+      active: {},
+      collisionRect,
+      droppableRects,
+      droppableContainers,
+      pointerCoordinates,
+    } as unknown as Parameters<typeof closestVerticalSpan>[0]);
+
+  it('puts the rect under the pointer first with value 0', () => {
+    const hits = run({ x: 5, y: 250 });
+    expect(hits[0].id).toBe('b');
+    expect(hits[0].data?.value).toBe(0);
+  });
+
+  it('picks the nearer rect when the pointer is in the gap', () => {
+    expect(run({ x: 5, y: 130 })[0].id).toBe('a');
+    expect(run({ x: 5, y: 170 })[0].id).toBe('b');
+  });
+
+  it('uses the collisionRect centre without pointer coordinates', () => {
+    expect(run(null, rect(180, 40))[0].id).toBe('b');
+    expect(run(null, rect(0, 40))[0].id).toBe('a');
   });
 });

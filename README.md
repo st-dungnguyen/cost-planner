@@ -22,6 +22,7 @@ npm run build        # bản tĩnh trong dist/, host ở đâu cũng được (b
   tiệc cưới, trang phục, ảnh, nhẫn, thiệp, xe, lì xì, trăng mật, dự phòng). Thêm / xóa hạng mục và
   khoản chi; bỏ tick để *loại ra* mà không mất dữ liệu; `số lượng × đơn giá`; bên chi
   (nhà trai / nhà gái / hai bạn); đã chi / đặt cọc. Ô tiền hiểu cách gõ tắt `500k`, `5tr`, `1,2 tỷ`.
+  Kéo ⋮⋮ để sắp xếp lại hạng mục và khoản chi.
 - **Tổng quan**: tổng cần chuẩn bị, ngân sách & mức vượt/dư, đã chi, còn phải chi, tỷ lệ theo bên chi,
   theo hạng mục, dự thu tiền mừng và số tiền cần tự chuẩn bị.
 - **Sự kiện**: nhập ngày giờ cho từng lễ → đếm ngược, thứ trong tuần, **ngày âm lịch** (can chi).
